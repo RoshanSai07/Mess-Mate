@@ -4,7 +4,14 @@ export type AppearanceMode = "system" | "light" | "dark";
 
 export interface MealReminderPreference {
   enabled: boolean;
-  time: string;
+  startTime: string;
+  endTime: string;
+  beforeMealEnabled: boolean;
+  mealTimeEnabled: boolean;
+  endingSoonEnabled: boolean;
+  reminderTime: string;
+  beforeMealMinutes: number;
+  endingSoonMinutes: number;
 }
 
 export interface UserPreferences {

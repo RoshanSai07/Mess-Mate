@@ -6,12 +6,11 @@ import { Meal } from "../types/menu";
 
 interface Props {
   meal: Meal;
-  time: string;
   start: string;
   end: string;
 }
 
-export default function MealCard({ meal, time, start, end }: Props) {
+export default function MealCard({ meal, start, end }: Props) {
   const { colors } = useTheme();
   const label = meal.type.charAt(0).toUpperCase() + meal.type.slice(1);
 

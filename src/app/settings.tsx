@@ -18,7 +18,13 @@ import FeedbackNotice, { NoticeKind } from "../components/FeedbackNotice";
 import MessTypeSelector from "../components/MessTypeSelector";
 import PrimaryButton from "../components/PrimaryButton";
 import SettingsSection from "../components/SettingsSection";
-import { isReminderTimeInMealWindow, MEALS } from "../constants/meals";
+import TimePickerField from "../components/TimePickerField";
+import {
+  getMealScheduleError,
+  MAX_REMINDER_OFFSET_MINUTES,
+  MEALS,
+  MIN_REMINDER_OFFSET_MINUTES,
+} from "../constants/meals";
 import { RADIUS, SPACING } from "../constants/theme";
 import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
@@ -34,7 +40,7 @@ import {
   saveMessType,
 } from "../services/storage";
 import { MealType, MessType, SavedMenus } from "../types/menu";
-import { AppearanceMode } from "../types/settings";
+import { AppearanceMode, MealReminderPreference } from "../types/settings";
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string }[] = [
   { value: "light", label: "Light" },
@@ -47,12 +53,9 @@ export default function SettingsScreen() {
   const [messType, setMessType] = useState<MessType | null>(null);
   const [savedMenus, setSavedMenus] = useState<SavedMenus | null>(null);
   const [nameDraft, setNameDraft] = useState(preferences.displayName);
-  const [timeDrafts, setTimeDrafts] = useState<Record<MealType, string>>({
-    breakfast: preferences.mealReminders.breakfast.time,
-    lunch: preferences.mealReminders.lunch.time,
-    snacks: preferences.mealReminders.snacks.time,
-    dinner: preferences.mealReminders.dinner.time,
-  });
+  const [scheduleDrafts, setScheduleDrafts] =
+    useState(preferences.mealReminders);
+  const [savingMeal, setSavingMeal] = useState<MealType | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -144,6 +147,16 @@ export default function SettingsScreen() {
   async function toggleReminder(type: MealType, enabled: boolean) {
     try {
       if (enabled) {
+        const scheduleError = getMealScheduleError(
+          type,
+          { ...preferences.mealReminders[type], enabled: true },
+          preferences.mealReminders,
+        );
+        if (scheduleError) {
+          setNotice({ message: scheduleError, kind: "error" });
+          return;
+        }
+
         if (!messType || !savedMenus?.[messType]) {
           setNotice({
             message:
@@ -209,38 +222,74 @@ export default function SettingsScreen() {
     }
   }
 
-  async function saveReminderTime(type: MealType) {
-    const time = timeDrafts[type];
-    if (!isReminderTimeInMealWindow(type, time)) {
-      const meal = MEALS.find((candidate) => candidate.type === type);
-      setTimeDrafts((current) => ({
-        ...current,
-        [type]: preferences.mealReminders[type].time,
-      }));
+  function updateScheduleDraft(
+    type: MealType,
+    update: Partial<MealReminderPreference>,
+  ) {
+    setScheduleDrafts((current) => ({
+      ...current,
+      [type]: { ...current[type], ...update },
+    }));
+  }
+
+  async function saveMealSchedule(type: MealType) {
+    const draft = scheduleDrafts[type];
+    const validationError = getMealScheduleError(
+      type,
+      { ...draft, enabled: preferences.mealReminders[type].enabled },
+      preferences.mealReminders,
+    );
+
+    if (validationError) {
       setNotice({
-        message: `Choose a time between ${meal?.startTime ?? "the meal start"} and ${meal?.endTime ?? "the meal end"} (end time is excluded).`,
+        message: validationError,
         kind: "error",
       });
       return;
     }
 
+    setSavingMeal(type);
     try {
       await updatePreferences((current) => ({
         ...current,
         mealReminders: {
           ...current.mealReminders,
-          [type]: { ...current.mealReminders[type], time },
+          [type]: {
+            ...current.mealReminders[type],
+            startTime: draft.startTime,
+            endTime: draft.endTime,
+            beforeMealEnabled: draft.beforeMealEnabled,
+            mealTimeEnabled: draft.mealTimeEnabled,
+            endingSoonEnabled: draft.endingSoonEnabled,
+            reminderTime: draft.reminderTime,
+            beforeMealMinutes: draft.beforeMealMinutes,
+            endingSoonMinutes: draft.endingSoonMinutes,
+          },
         },
       }));
-      await reconcileMealNotifications();
-      setNotice({ message: "Reminder time saved.", kind: "success" });
+
+      try {
+        await reconcileMealNotifications();
+        setNotice({
+          message: `${MEALS.find((meal) => meal.type === type)?.label ?? "Meal"} schedule saved.`,
+          kind: "success",
+        });
+      } catch (error) {
+        console.error("Could not update meal reminders:", error);
+        setNotice({
+          message:
+            "The schedule was saved, but its notifications could not be updated.",
+          kind: "error",
+        });
+      }
     } catch (error) {
-      console.error("Could not save reminder time:", error);
+      console.error("Could not save meal schedule:", error);
       setNotice({
-        message:
-          "The reminder time was saved, but notifications could not be rescheduled.",
+        message: "The meal schedule could not be saved. Please try again.",
         kind: "error",
       });
+    } finally {
+      setSavingMeal(null);
     }
   }
 
@@ -414,11 +463,29 @@ export default function SettingsScreen() {
 
         <SettingsSection
           title="MEAL REMINDERS"
-          description="Reminders are scheduled only on available menu days and expire when each meal ends."
+          description="Choose any combination of before, custom-time, and ending alerts. Notifications use your device's local time."
         >
           <View style={styles.reminderList}>
             {MEALS.map((meal) => {
-              const reminder = preferences.mealReminders[meal.type];
+              const reminder = scheduleDrafts[meal.type];
+              const savedReminder = preferences.mealReminders[meal.type];
+              const scheduleChanged =
+                reminder.startTime !== savedReminder.startTime ||
+                reminder.endTime !== savedReminder.endTime ||
+                reminder.beforeMealEnabled !==
+                  savedReminder.beforeMealEnabled ||
+                reminder.mealTimeEnabled !== savedReminder.mealTimeEnabled ||
+                reminder.endingSoonEnabled !== savedReminder.endingSoonEnabled ||
+                reminder.reminderTime !== savedReminder.reminderTime ||
+                reminder.beforeMealMinutes !==
+                  savedReminder.beforeMealMinutes ||
+                reminder.endingSoonMinutes !==
+                  savedReminder.endingSoonMinutes;
+              const scheduleError = getMealScheduleError(
+                meal.type,
+                { ...reminder, enabled: savedReminder.enabled },
+                preferences.mealReminders,
+              );
 
               return (
                 <View
@@ -439,17 +506,20 @@ export default function SettingsScreen() {
                       <Text
                         style={[styles.mealTime, { color: colors.textMuted }]}
                       >
-                        Daily window · {meal.startTime}–{meal.endTime}
+                        {reminder.startTime}–{reminder.endTime}
                       </Text>
                     </View>
                     <Switch
                       accessibilityLabel={`${meal.label} reminder`}
-                      value={reminder.enabled}
+                      value={savedReminder.enabled}
+                      disabled={savingMeal !== null}
                       onValueChange={(enabled) =>
                         void toggleReminder(meal.type, enabled)
                       }
                       thumbColor={
-                        reminder.enabled ? colors.accent : colors.surfaceRaised
+                        savedReminder.enabled
+                          ? colors.accent
+                          : colors.surfaceRaised
                       }
                       trackColor={{
                         false: colors.border,
@@ -457,35 +527,127 @@ export default function SettingsScreen() {
                       }}
                     />
                   </View>
-                  <View style={styles.timeRow}>
-                    <Text
-                      style={[styles.fieldLabel, { color: colors.textMuted }]}
-                    >
-                      REMIND ME AT
-                    </Text>
-                    <TextInput
-                      accessibilityLabel={`${meal.label} reminder time`}
-                      keyboardType="numbers-and-punctuation"
-                      maxLength={5}
-                      onBlur={() => void saveReminderTime(meal.type)}
-                      onChangeText={(time) =>
-                        setTimeDrafts((current) => ({
-                          ...current,
-                          [meal.type]: time,
-                        }))
+
+                  <Text style={[styles.groupLabel, { color: colors.textMuted }]}>
+                    MEAL BREAK
+                  </Text>
+                  <View style={styles.timeFields}>
+                    <TimePickerField
+                      label="START"
+                      value={reminder.startTime}
+                      onChange={(startTime) =>
+                        updateScheduleDraft(meal.type, { startTime })
                       }
-                      placeholder="HH:MM"
-                      placeholderTextColor={colors.textMuted}
-                      style={[
-                        styles.timeInput,
-                        {
-                          backgroundColor: colors.surfaceRaised,
-                          color: colors.text,
-                        },
-                      ]}
-                      value={timeDrafts[meal.type]}
+                    />
+                    <TimePickerField
+                      label="END"
+                      value={reminder.endTime}
+                      onChange={(endTime) =>
+                        updateScheduleDraft(meal.type, { endTime })
+                      }
                     />
                   </View>
+
+                  <Text style={[styles.groupLabel, { color: colors.textMuted }]}>
+                    NOTIFICATIONS
+                  </Text>
+                  <StageToggle
+                    label="Before meal"
+                    detail={`${reminder.beforeMealMinutes} min before the start`}
+                    value={reminder.beforeMealEnabled}
+                    onChange={(beforeMealEnabled) =>
+                      updateScheduleDraft(meal.type, { beforeMealEnabled })
+                    }
+                    colors={colors}
+                  />
+                  {reminder.beforeMealEnabled ? (
+                    <OffsetControl
+                      label="Before-meal offset"
+                      detail="Before the start"
+                      value={reminder.beforeMealMinutes}
+                      onChange={(beforeMealMinutes) =>
+                        updateScheduleDraft(meal.type, { beforeMealMinutes })
+                      }
+                      colors={colors}
+                    />
+                  ) : null}
+                  <StageToggle
+                    label="Custom time"
+                    detail="Choose a time within the meal break"
+                    value={reminder.mealTimeEnabled}
+                    onChange={(mealTimeEnabled) =>
+                      updateScheduleDraft(meal.type, { mealTimeEnabled })
+                    }
+                    colors={colors}
+                  />
+                  {reminder.mealTimeEnabled ? (
+                    <View style={styles.customTimeField}>
+                      <TimePickerField
+                        label="NOTIFY AT"
+                        value={reminder.reminderTime}
+                        onChange={(reminderTime) =>
+                          updateScheduleDraft(meal.type, { reminderTime })
+                        }
+                      />
+                    </View>
+                  ) : null}
+                  <StageToggle
+                    label="Ending soon"
+                    detail={`${reminder.endingSoonMinutes} min before the end`}
+                    value={reminder.endingSoonEnabled}
+                    onChange={(endingSoonEnabled) =>
+                      updateScheduleDraft(meal.type, { endingSoonEnabled })
+                    }
+                    colors={colors}
+                  />
+                  {reminder.endingSoonEnabled ? (
+                    <OffsetControl
+                      label="Ending-soon offset"
+                      detail="Before the end"
+                      value={reminder.endingSoonMinutes}
+                      onChange={(endingSoonMinutes) =>
+                        updateScheduleDraft(meal.type, { endingSoonMinutes })
+                      }
+                      colors={colors}
+                    />
+                  ) : null}
+
+                  {scheduleError ? (
+                    <Text style={[styles.validation, { color: colors.danger }]}>
+                      {scheduleError}
+                    </Text>
+                  ) : null}
+                  {scheduleChanged ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={Boolean(scheduleError) || savingMeal !== null}
+                      onPress={() => void saveMealSchedule(meal.type)}
+                      style={({ pressed }) => [
+                        styles.saveScheduleButton,
+                        {
+                          backgroundColor: colors.accentSoft,
+                          borderColor: colors.accent,
+                          opacity:
+                            scheduleError || savingMeal !== null
+                              ? 0.5
+                              : pressed
+                                ? 0.75
+                                : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.saveScheduleText,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {savingMeal === meal.type
+                          ? "Saving schedule…"
+                          : "Save schedule"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               );
             })}
@@ -559,6 +721,117 @@ export default function SettingsScreen() {
         onCancel={() => setConfirmDelete(false)}
       />
     </SafeAreaView>
+  );
+}
+
+function StageToggle({
+  label,
+  detail,
+  value,
+  onChange,
+  colors,
+}: {
+  label: string;
+  detail: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+  colors: ReturnType<typeof useTheme>["colors"];
+}) {
+  return (
+    <View style={styles.stageToggleRow}>
+      <View style={styles.stageInfo}>
+        <Text style={[styles.stageName, { color: colors.text }]}>{label}</Text>
+        <Text style={[styles.stageDetail, { color: colors.textMuted }]}>
+          {detail}
+        </Text>
+      </View>
+      <Switch
+        accessibilityLabel={`${label} notification`}
+        value={value}
+        onValueChange={onChange}
+        thumbColor={value ? colors.accent : colors.surfaceRaised}
+        trackColor={{ false: colors.border, true: colors.accentSoft }}
+      />
+    </View>
+  );
+}
+
+function OffsetControl({
+  label,
+  detail,
+  value,
+  onChange,
+  colors,
+}: {
+  label: string;
+  detail: string;
+  value: number;
+  onChange: (value: number) => void;
+  colors: ReturnType<typeof useTheme>["colors"];
+}) {
+  const canDecrease = value > MIN_REMINDER_OFFSET_MINUTES;
+  const canIncrease = value < MAX_REMINDER_OFFSET_MINUTES;
+
+  return (
+    <View
+      style={[
+        styles.offsetRow,
+        { borderTopColor: colors.border },
+      ]}
+    >
+      <View style={styles.offsetInfo}>
+        <Text style={[styles.offsetLabel, { color: colors.text }]}>
+          {label}
+        </Text>
+        <Text style={[styles.offsetDetail, { color: colors.textMuted }]}>
+          {detail}
+        </Text>
+      </View>
+      <View style={styles.offsetControls}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Decrease ${label.toLowerCase()} offset`}
+          accessibilityState={{ disabled: !canDecrease }}
+          disabled={!canDecrease}
+          onPress={() =>
+            onChange(Math.max(MIN_REMINDER_OFFSET_MINUTES, value - 5))
+          }
+          style={[
+            styles.stepButton,
+            {
+              backgroundColor: colors.surfaceRaised,
+              opacity: canDecrease ? 1 : 0.45,
+            },
+          ]}
+        >
+          <Text style={[styles.stepText, { color: colors.text }]}>−</Text>
+        </Pressable>
+        <Text
+          accessibilityLabel={`${value} minutes`}
+          style={[styles.offsetValue, { color: colors.textSecondary }]}
+        >
+          {value} min
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Increase ${label.toLowerCase()} offset`}
+          accessibilityState={{ disabled: !canIncrease }}
+          disabled={!canIncrease}
+          onPress={() =>
+            onChange(Math.min(MAX_REMINDER_OFFSET_MINUTES, value + 5))
+          }
+          style={[
+            styles.stepButton,
+            {
+              backgroundColor: colors.surfaceRaised,
+              opacity: canIncrease ? 1 : 0.45,
+            },
+          ]}
+        >
+          <Text style={[styles.stepText, { color: colors.text }]}>+</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -645,20 +918,101 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 3,
   },
-  timeRow: {
+  groupLabel: {
+    fontFamily: FONT.bold,
+    fontSize: 9,
+    letterSpacing: 0.9,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.sm,
+  },
+  timeFields: {
+    flexDirection: "row",
+    gap: SPACING.sm,
+  },
+  stageToggleRow: {
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: SPACING.md,
+    gap: SPACING.md,
   },
-  timeInput: {
-    width: 82,
-    height: 36,
-    borderRadius: RADIUS.sm,
-    textAlign: "center",
+  stageInfo: {
+    flex: 1,
+  },
+  stageName: {
     fontFamily: FONT.medium,
     fontSize: 13,
-    padding: 0,
+  },
+  stageDetail: {
+    fontFamily: FONT.body,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  customTimeField: {
+    marginBottom: SPACING.sm,
+  },
+  offsetRow: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: SPACING.sm,
+    paddingTop: SPACING.sm,
+  },
+  offsetInfo: {
+    flex: 1,
+  },
+  offsetLabel: {
+    fontFamily: FONT.medium,
+    fontSize: 13,
+  },
+  offsetDetail: {
+    fontFamily: FONT.body,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  offsetControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  stepButton: {
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepText: {
+    fontFamily: FONT.medium,
+    fontSize: 19,
+    lineHeight: 23,
+  },
+  offsetValue: {
+    width: 48,
+    textAlign: "center",
+    fontFamily: FONT.medium,
+    fontSize: 12,
+  },
+  validation: {
+    fontFamily: FONT.medium,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: SPACING.md,
+  },
+  saveScheduleButton: {
+    minHeight: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    marginTop: SPACING.md,
+  },
+  saveScheduleText: {
+    fontFamily: FONT.semibold,
+    fontSize: 13,
   },
   localNote: {
     fontFamily: FONT.body,

@@ -7,9 +7,16 @@ import {
 } from "expo-notifications";
 import { AppState, Platform } from "react-native";
 
-import { getMealScheduleError, MEALS } from "../constants/meals";
+import {
+  BEFORE_MEAL_REMINDER_MINUTES,
+  getMealScheduleError,
+  MEALS,
+} from "../constants/meals";
 import { MealType, MessType, WeeklyMenu } from "../types/menu";
-import { MealReminderPreference } from "../types/settings";
+import {
+  MealNotificationChoice,
+  MealReminderPreference,
+} from "../types/settings";
 import { getMenus, getMessType, getUserPreferences } from "./storage";
 
 const APP_ID = "messmate.meal-reminders";
@@ -17,8 +24,6 @@ const CHANNEL_ID = "meal-reminders";
 
 const MENU_PREVIEW_LIMIT = 6;
 const IOS_PENDING_NOTIFICATION_LIMIT = 64;
-
-type NotificationStage = "before" | "start" | "ending";
 
 export interface MealNotificationData extends Record<string, unknown> {
   appId: typeof APP_ID;
@@ -28,9 +33,8 @@ export interface MealNotificationData extends Record<string, unknown> {
   messType: MessType;
   mealType: MealType;
   date: string;
-  stage: NotificationStage;
+  notificationChoice: Exclude<MealNotificationChoice, "off">;
   scheduledAt: number;
-  endAt: number;
 }
 
 export type ReminderPermissionResult =
@@ -44,10 +48,8 @@ interface PlannedNotification {
   key: string;
   mealType: MealType;
   date: string;
-  stage: NotificationStage;
+  notificationChoice: Exclude<MealNotificationChoice, "off">;
   at: Date;
-  endAt: number;
-  offsetMinutes: number;
 }
 
 function isMealType(value: unknown): value is MealType {
@@ -63,8 +65,10 @@ function isMessType(value: unknown): value is MessType {
   return value === "Veg & Non-Veg" || value === "Special";
 }
 
-function isNotificationStage(value: unknown): value is NotificationStage {
-  return value === "before" || value === "start" || value === "ending";
+function isScheduledChoice(
+  value: unknown,
+): value is Exclude<MealNotificationChoice, "off"> {
+  return value === "before" || value === "custom";
 }
 
 function parseMealNotificationData(
@@ -81,13 +85,11 @@ function parseMealNotificationData(
     typeof data.menuId !== "string" ||
     !isMessType(data.messType) ||
     !isMealType(data.mealType) ||
-    !isNotificationStage(data.stage) ||
+    !isScheduledChoice(data.notificationChoice) ||
     typeof data.date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(data.date) ||
     typeof data.scheduledAt !== "number" ||
-    !Number.isFinite(data.scheduledAt) ||
-    typeof data.endAt !== "number" ||
-    !Number.isFinite(data.endAt)
+    !Number.isFinite(data.scheduledAt)
   ) {
     return null;
   }
@@ -148,7 +150,6 @@ function notificationKey(
   messType: MessType,
   mealType: MealType,
   date: string,
-  stage: NotificationStage,
 ): string {
   return [
     APP_ID,
@@ -156,7 +157,6 @@ function notificationKey(
     encodeURIComponent(messType),
     mealType,
     date,
-    stage,
   ].join(":");
 }
 
@@ -183,28 +183,21 @@ function getMenuPreview(
 }
 
 function getNotificationMessage(
-  stage: NotificationStage,
+  choice: Exclude<MealNotificationChoice, "off">,
   mealLabel: string,
   preview: string,
-  offsetMinutes: number,
 ): { title: string; body: string } {
-  switch (stage) {
+  switch (choice) {
     case "before":
       return {
         title: `${mealLabel} starts soon`,
-        body: `In ${offsetMinutes} min · ${preview}`,
+        body: `In ${BEFORE_MEAL_REMINDER_MINUTES} min · ${preview}`,
       };
 
-    case "start":
+    case "custom":
       return {
         title: `${mealLabel} time`,
         body: preview,
-      };
-
-    case "ending":
-      return {
-        title: `${mealLabel} ends soon`,
-        body: `${offsetMinutes} min left · ${preview}`,
       };
   }
 }
@@ -303,15 +296,13 @@ function makeNotificationContent(
   data: MealNotificationData,
   menu: WeeklyMenu,
   mealLabel: string,
-  offsetMinutes: number,
 ): Notifications.NotificationContentInput {
   const preview = getMenuPreview(menu, data.date, data.mealType);
 
   const message = getNotificationMessage(
-    data.stage,
+    data.notificationChoice,
     mealLabel,
     preview,
-    offsetMinutes,
   );
 
   return {
@@ -354,19 +345,13 @@ async function scheduleMealNotification(
     messType,
     mealType: reminder.mealType,
     date: reminder.date,
-    stage: reminder.stage,
+    notificationChoice: reminder.notificationChoice,
     scheduledAt: reminder.at.getTime(),
-    endAt: reminder.endAt,
   };
 
   await Notifications.scheduleNotificationAsync({
     identifier: data.notificationKey,
-    content: makeNotificationContent(
-      data,
-      menu,
-      meal.label,
-      reminder.offsetMinutes,
-    ),
+    content: makeNotificationContent(data, menu, meal.label),
     trigger: makeTrigger(reminder.at),
   });
 }
@@ -375,52 +360,29 @@ function getMealNotificationTimes(
   date: string,
   reminder: MealReminderPreference,
 ): {
-  stage: NotificationStage;
+  notificationChoice: Exclude<MealNotificationChoice, "off">;
   at: Date;
-  offsetMinutes: number;
 }[] {
+  if (reminder.notificationChoice === "off") return [];
+
+  if (reminder.notificationChoice === "custom") {
+    const customTime = dateAtLocalTime(date, reminder.reminderTime);
+    return customTime
+      ? [{ notificationChoice: "custom", at: customTime }]
+      : [];
+  }
+
   const startAt = dateAtLocalTime(date, reminder.startTime);
-  const endAt = dateAtLocalTime(date, reminder.endTime);
-
-  if (!startAt || !endAt) return [];
-
-  const notificationTimes: {
-    stage: NotificationStage;
-    at: Date;
-    offsetMinutes: number;
-  }[] = [];
-
-  if (reminder.beforeMealEnabled) {
-    notificationTimes.push({
-      stage: "before",
-      at: new Date(startAt.getTime() - reminder.beforeMealMinutes * 60_000),
-      offsetMinutes: reminder.beforeMealMinutes,
-    });
-  }
-
-  if (reminder.mealTimeEnabled) {
-    const reminderAt = dateAtLocalTime(date, reminder.reminderTime);
-    if (!reminderAt) return [];
-    notificationTimes.push({
-      stage: "start",
-      at: reminderAt,
-      offsetMinutes: 0,
-    });
-  }
-
-  if (reminder.endingSoonEnabled) {
-    notificationTimes.push({
-      stage: "ending",
-      at: new Date(endAt.getTime() - reminder.endingSoonMinutes * 60_000),
-      offsetMinutes: reminder.endingSoonMinutes,
-    });
-  }
-
-  return notificationTimes;
-}
-
-function hasActiveMenuDate(menu: WeeklyMenu, date: string): boolean {
-  return menu.days.some((day) => day.date === date);
+  return startAt
+    ? [
+        {
+          notificationChoice: "before",
+          at: new Date(
+            startAt.getTime() - BEFORE_MEAL_REMINDER_MINUTES * 60_000,
+          ),
+        },
+      ]
+    : [];
 }
 
 async function cancelScheduled(requests: Notifications.NotificationRequest[]) {
@@ -459,16 +421,17 @@ async function reconcileMealNotificationsNow(): Promise<void> {
 
   const menu = messType ? menus?.[messType] : null;
 
-  const enabledMeals = new Set(
-    MEALS.filter((meal) => preferences.mealReminders[meal.type].enabled).map(
-      (meal) => meal.type,
-    ),
+  const activeMeals = new Set(
+    MEALS.filter(
+      (meal) =>
+        preferences.mealReminders[meal.type].notificationChoice !== "off",
+    ).map((meal) => meal.type),
   );
 
   if (
     !menu ||
     !messType ||
-    enabledMeals.size === 0 ||
+    activeMeals.size === 0 ||
     !(await hasSchedulingPermission())
   ) {
     await cancelScheduled(owned);
@@ -480,7 +443,7 @@ async function reconcileMealNotificationsNow(): Promise<void> {
   const desired = new Map<string, PlannedNotification>();
 
   for (const meal of MEALS) {
-    if (!enabledMeals.has(meal.type)) continue;
+    if (!activeMeals.has(meal.type)) continue;
 
     const reminder = preferences.mealReminders[meal.type];
     const scheduleError = getMealScheduleError(
@@ -495,37 +458,26 @@ async function reconcileMealNotificationsNow(): Promise<void> {
     }
 
     for (const day of menu.days) {
-      const endDate = dateAtLocalTime(day.date, reminder.endTime);
-      const endAt = endDate?.getTime() ?? null;
-      if (endAt === null || endAt <= now) continue;
-
       const notificationTimes = getMealNotificationTimes(day.date, reminder);
 
       for (const notification of notificationTimes) {
         const scheduledAt = notification.at.getTime();
 
-        // Never schedule something in the past or at/after
-        // the end of the meal.
-        if (scheduledAt <= now || scheduledAt >= endAt) {
-          continue;
-        }
+        if (scheduledAt <= now) continue;
 
         const key = notificationKey(
           menu.id,
           messType,
           meal.type,
           day.date,
-          notification.stage,
         );
 
         desired.set(key, {
           key,
           mealType: meal.type,
           date: day.date,
-          stage: notification.stage,
+          notificationChoice: notification.notificationChoice,
           at: notification.at,
-          endAt,
-          offsetMinutes: notification.offsetMinutes,
         });
       }
     }
@@ -573,21 +525,19 @@ async function reconcileMealNotificationsNow(): Promise<void> {
             {
               ...data,
               scheduledAt: next.at.getTime(),
-              endAt: next.endAt,
+              notificationChoice: next.notificationChoice,
             },
             menu,
             meal.label,
-            next.offsetMinutes,
           )
         : null;
 
     if (
       !next ||
       data.scheduledAt !== next.at.getTime() ||
-      data.endAt !== next.endAt ||
       data.menuId !== menu.id ||
       data.messType !== messType ||
-      data.stage !== next.stage ||
+      data.notificationChoice !== next.notificationChoice ||
       !expectedContent ||
       request.content.title !== expectedContent.title ||
       request.content.body !== expectedContent.body ||
@@ -606,17 +556,14 @@ async function reconcileMealNotificationsNow(): Promise<void> {
   for (const [key, reminder] of planned) {
     if (retained.has(key)) continue;
 
-    if (
-      reminder.at.getTime() <= Date.now() ||
-      reminder.at.getTime() >= reminder.endAt
-    ) {
+    if (reminder.at.getTime() <= Date.now()) {
       continue;
     }
 
     await scheduleMealNotification(menu, messType, reminder);
 
     console.info(
-      `Scheduled ${reminder.stage} ${reminder.mealType} notification for ${reminder.date} at ${reminder.at.toLocaleTimeString()}.`,
+      `Scheduled ${reminder.mealType} notification for ${reminder.date} at ${reminder.at.toLocaleTimeString()}.`,
     );
   }
 }
@@ -665,14 +612,9 @@ async function handleMealNotificationResponseNow(
 
   if (!data) return null;
 
-  if (
-    response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER &&
-    data.endAt > Date.now()
-  ) {
-    return data;
-  }
-
-  return null;
+  return response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER
+    ? data
+    : null;
 }
 
 export function handleMealNotificationResponse(
@@ -708,15 +650,11 @@ export async function initializeMealNotifications(): Promise<void> {
 
 if (Platform.OS !== "web") {
   Notifications.setNotificationHandler({
-    handleNotification: async (notification) => {
-      const data = parseMealNotificationData(notification.request.content.data);
-
-      const withinMealWindow = !data || Date.now() < data.endAt;
-
+    handleNotification: async () => {
       return {
-        shouldShowBanner: withinMealWindow,
-        shouldShowList: withinMealWindow,
-        shouldPlaySound: withinMealWindow,
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
         shouldSetBadge: false,
       };
     },

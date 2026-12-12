@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+
+import { MEALS } from "../constants/meals";
 import { RADIUS, SPACING } from "../constants/theme";
 import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
-import { MessType, SavedMenus } from "../types/menu";
+import { MealType, MessType, SavedMenus } from "../types/menu";
+
 import AppHeader from "./AppHeader";
 import DateSelector from "./DateSelector";
 import EmptyState from "./EmptyState";
@@ -24,14 +27,123 @@ interface Props {
   onDismissNotice?: () => void;
 }
 
+type MealPreview = {
+  type: MealType;
+  label: string;
+  status: "Upcoming" | "Ongoing";
+  remainingMs: number;
+  items: string[];
+  isTomorrow: boolean;
+};
+
 function getLocalDateKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function getGreeting(hour: number, name: string): string {
-  const greeting =
-    hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  return name ? `${greeting}, ${name}` : "Your menu, ready.";
+function getDateAtTime(dateKey: string, time: string): Date {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+
+  return new Date(year, month - 1, day, hours, minutes, 0, 0);
+}
+
+function getMealItems(
+  menu: SavedMenus[keyof SavedMenus] | null,
+  dateKey: string,
+  mealType: MealType,
+): string[] {
+  const day = menu?.days.find((entry) => entry.date === dateKey);
+  const meal = day?.meals.find((entry) => entry.type === mealType);
+
+  return meal?.items ?? [];
+}
+
+function getNextMeal(
+  menu: SavedMenus[keyof SavedMenus] | null,
+  reminders: ReturnType<typeof useTheme>["preferences"]["mealReminders"],
+  now: Date,
+): MealPreview | null {
+  const todayKey = getLocalDateKey(now);
+
+  // Check whether a meal is currently ongoing.
+  for (const meal of MEALS) {
+    const schedule = reminders[meal.type];
+
+    const start = getDateAtTime(todayKey, schedule.startTime);
+    const end = getDateAtTime(todayKey, schedule.endTime);
+
+    if (now >= start && now < end) {
+      return {
+        type: meal.type,
+        label: meal.label,
+        status: "Ongoing",
+        remainingMs: end.getTime() - now.getTime(),
+        items: getMealItems(menu, todayKey, meal.type),
+        isTomorrow: false,
+      };
+    }
+  }
+
+  // Find the next meal that has not started today.
+  for (const meal of MEALS) {
+    const schedule = reminders[meal.type];
+    const start = getDateAtTime(todayKey, schedule.startTime);
+
+    if (now < start) {
+      return {
+        type: meal.type,
+        label: meal.label,
+        status: "Upcoming",
+        remainingMs: start.getTime() - now.getTime(),
+        items: getMealItems(menu, todayKey, meal.type),
+        isTomorrow: false,
+      };
+    }
+  }
+
+  // All meals are over. Move to tomorrow's breakfast.
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const tomorrowKey = getLocalDateKey(tomorrow);
+  const breakfast = MEALS.find((meal) => meal.type === "breakfast");
+
+  if (!breakfast) return null;
+
+  const breakfastStart = getDateAtTime(
+    tomorrowKey,
+    reminders.breakfast.startTime,
+  );
+
+  return {
+    type: breakfast.type,
+    label: breakfast.label,
+    status: "Upcoming",
+    remainingMs: breakfastStart.getTime() - now.getTime(),
+    items: getMealItems(menu, tomorrowKey, breakfast.type),
+    isTomorrow: true,
+  };
+}
+
+function formatCountdown(milliseconds: number): string {
+  const totalMinutes = Math.max(0, Math.floor(milliseconds / 60000));
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours > 0 && minutes > 0) {
+    return `${hours} hr ${minutes} min`;
+  }
+
+  if (hours > 0) {
+    return `${hours} hr`;
+  }
+
+  if (minutes > 0) {
+    return `${minutes} min`;
+  }
+
+  return "Less than a minute";
 }
 
 export default function MenuExperience({
@@ -45,21 +157,43 @@ export default function MenuExperience({
   notice,
   onDismissNotice,
 }: Props) {
-  const { colors } = useTheme();
+  const { colors, preferences } = useTheme();
+
   const menu = menus[messType] ?? null;
+
   const [selectedDate, setSelectedDate] = useState<string | null>(
     initialDate ?? null,
   );
-  const now = new Date();
+
+  const [now, setNow] = useState(() => new Date());
+
+  const [scrollToTodayKey, setScrollToTodayKey] = useState(0);
+
+  // Keep the countdown and meal status updated.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNow(new Date());
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   const todayDate = getLocalDateKey(now);
+
   const selectedDay =
     menu?.days.find((day) => day.date === selectedDate) ??
     menu?.days.find((day) => day.date === todayDate) ??
     menu?.days[0] ??
     null;
+
   const date = selectedDay ? new Date(`${selectedDay.date}T12:00:00`) : now;
+
   const isToday = selectedDay?.date === todayDate;
-  const [scrollToTodayKey, setScrollToTodayKey] = useState(0);
+
+  // Independent of the date selected in the calendar.
+  const nextMeal = menu
+    ? getNextMeal(menu, preferences.mealReminders, now)
+    : null;
 
   return (
     <SafeAreaView
@@ -73,6 +207,7 @@ export default function MenuExperience({
           onDismiss={onDismissNotice}
         />
       ) : null}
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -86,6 +221,7 @@ export default function MenuExperience({
         {menu ? (
           menu.days.length ? (
             <>
+              {/* Current menu heading */}
               <View
                 style={[
                   styles.monthCard,
@@ -98,16 +234,19 @@ export default function MenuExperience({
                 <View
                   style={[styles.monthRule, { backgroundColor: colors.accent }]}
                 />
+
                 <View style={styles.monthInfo}>
-                  <Text
+                  {/* <Text
                     style={[styles.monthLabel, { color: colors.textMuted }]}
                   >
                     CURRENT MENU
-                  </Text>
+                  </Text> */}
+
                   <Text style={[styles.monthName, { color: colors.text }]}>
                     {menu.name}
                   </Text>
                 </View>
+
                 <View
                   style={[
                     styles.typeBadge,
@@ -120,6 +259,128 @@ export default function MenuExperience({
                 </View>
               </View>
 
+              {/* Next meal preview */}
+              {nextMeal ? (
+                <View
+                  style={[
+                    styles.nextMealCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor:
+                        nextMeal.status === "Ongoing"
+                          ? colors.success
+                          : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.nextMealHeader}>
+                    <View style={styles.nextMealTitleRow}>
+                      <Text
+                        style={[styles.nextMealLabel, { color: colors.text }]}
+                      >
+                        {nextMeal.label}
+                      </Text>
+
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          {
+                            backgroundColor:
+                              nextMeal.status === "Ongoing"
+                                ? colors.success
+                                : colors.accentSoft,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusText,
+                            {
+                              color:
+                                nextMeal.status === "Ongoing"
+                                  ? "#FFFFFF"
+                                  : colors.text,
+                            },
+                          ]}
+                        >
+                          {nextMeal.status.toUpperCase()}
+                        </Text>
+                      </View>
+
+                      {nextMeal.isTomorrow ? (
+                        <View
+                          style={[
+                            styles.tomorrowBadge,
+                            { borderColor: colors.border },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.tomorrowText,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            TOMORROW
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.countdownContainer}>
+                      <Text
+                        style={[styles.countdown, { color: colors.accent }]}
+                      >
+                        {formatCountdown(nextMeal.remainingMs)}
+                      </Text>
+
+                      <Text
+                        style={[
+                          styles.countdownCaption,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {nextMeal.status === "Ongoing"
+                          ? "remaining"
+                          : "until it starts"}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.previewDivider,
+                      { backgroundColor: colors.border },
+                    ]}
+                  />
+
+                  {nextMeal.items.length > 0 ? (
+                    <View style={styles.foodItems}>
+                      {nextMeal.items.map((item, index) => (
+                        <Text
+                          key={`${nextMeal.type}-${index}-${item}`}
+                          style={[
+                            styles.foodItem,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          {item}
+                          {index < nextMeal.items.length - 1 ? "  ·  " : ""}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text
+                      style={[styles.noMenuText, { color: colors.textMuted }]}
+                    >
+                      {nextMeal.isTomorrow
+                        ? "Tomorrow's breakfast menu is not available."
+                        : "Menu details are not available for this meal."}
+                    </Text>
+                  )}
+                </View>
+              ) : null}
+
+              {/* Date heading */}
               <View style={styles.dateHeader}>
                 <View>
                   <Text
@@ -129,13 +390,15 @@ export default function MenuExperience({
                   </Text>
 
                   <Text style={[styles.dateTitle, { color: colors.text }]}>
-                    {date.toLocaleDateString("en-IN", { weekday: "long" })}
+                    {date.toLocaleDateString("en-IN", {
+                      weekday: "long",
+                    })}
                   </Text>
                 </View>
 
                 <View style={styles.dateActions}>
                   {!isToday &&
-                  menu?.days.some((day) => day.date === todayDate) ? (
+                  menu.days.some((day) => day.date === todayDate) ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Return to today's menu"
@@ -171,6 +434,7 @@ export default function MenuExperience({
                 </View>
               </View>
 
+              {/* Date selector */}
               <DateSelector
                 days={menu.days}
                 selectedDate={selectedDay?.date ?? ""}
@@ -179,6 +443,7 @@ export default function MenuExperience({
                 scrollToTodayKey={scrollToTodayKey}
               />
 
+              {/* Selected day's meals */}
               {selectedDay ? (
                 <View style={styles.meals}>
                   <View style={styles.mealHeading}>
@@ -187,6 +452,7 @@ export default function MenuExperience({
                     >
                       {isToday ? "TODAY'S TABLE" : "MENU FOR THIS DAY"}
                     </Text>
+
                     {isToday ? (
                       <View
                         style={[
@@ -202,6 +468,7 @@ export default function MenuExperience({
                       </View>
                     ) : null}
                   </View>
+
                   <MealSection meals={selectedDay.meals} />
                 </View>
               ) : null}
@@ -226,24 +493,7 @@ export default function MenuExperience({
           </EmptyState>
         )}
 
-        {/* {onReplaceMenu && menu ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onReplaceMenu}
-            style={({ pressed }) => [
-              styles.replaceButton,
-              { opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Text style={[styles.replaceText, { color: colors.textSecondary }]}>
-              Replace both monthly menus
-            </Text>
-            <Text style={[styles.replaceArrow, { color: colors.accent }]}>
-              →
-            </Text>
-          </Pressable>
-        ) : null} */}
-
+        {/* Settings shortcut */}
         <View style={styles.settingsSection}>
           <View
             style={[
@@ -313,23 +563,14 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.md,
-    paddingBottom: 36,
+    paddingBottom: 30,
     maxWidth: 680,
     width: "100%",
     alignSelf: "center",
   },
-  greeting: {
-    fontFamily: FONT.medium,
-    fontSize: 16,
-    marginBottom: 5,
-  },
-  intro: {
-    fontFamily: FONT.body,
-    fontSize: 13,
-    marginBottom: SPACING.xl,
-  },
+
   monthCard: {
-    minHeight: 93,
+    minHeight: 50,
     borderRadius: 7,
     borderWidth: 1,
     paddingHorizontal: SPACING.lg,
@@ -367,6 +608,86 @@ const styles = StyleSheet.create({
     fontSize: 10,
     textAlign: "center",
   },
+
+  // Next meal preview
+  nextMealCard: {
+    marginTop: SPACING.md,
+    borderRadius: 5,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.lg,
+  },
+  nextMealHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.md,
+  },
+  nextMealTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    flex: 1,
+    gap: 7,
+  },
+  nextMealLabel: {
+    fontFamily: FONT.heading,
+    fontSize: 18,
+  },
+  statusBadge: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  statusText: {
+    fontFamily: FONT.bold,
+    fontSize: 9,
+    letterSpacing: 0.7,
+  },
+  tomorrowBadge: {
+    borderWidth: 1,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  tomorrowText: {
+    fontFamily: FONT.semibold,
+    fontSize: 9,
+    letterSpacing: 0.6,
+  },
+  countdownContainer: {
+    alignItems: "flex-end",
+  },
+  countdown: {
+    fontFamily: FONT.semibold,
+    fontSize: 17,
+    fontVariant: ["tabular-nums"],
+  },
+  countdownCaption: {
+    fontFamily: FONT.body,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  previewDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: SPACING.md,
+  },
+  foodItems: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+  },
+  foodItem: {
+    fontFamily: FONT.body,
+    fontSize: 14,
+    lineHeight: 23,
+  },
+  noMenuText: {
+    fontFamily: FONT.body,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
   dateHeader: {
     marginTop: SPACING.xxl,
     marginBottom: SPACING.md,
@@ -391,6 +712,20 @@ const styles = StyleSheet.create({
     textAlign: "right",
     marginBottom: 3,
   },
+  dateActions: {
+    alignItems: "flex-end",
+    gap: 8,
+  },
+  todayButton: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+  },
+  todayButtonText: {
+    fontFamily: FONT.semibold,
+    fontSize: 11,
+  },
+
   meals: {
     marginTop: SPACING.xl,
   },
@@ -410,69 +745,33 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 0.8,
   },
-  replaceButton: {
-    minHeight: 48,
-    marginTop: SPACING.sm,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  replaceText: {
-    fontFamily: FONT.semibold,
-    fontSize: 13,
-  },
-  replaceArrow: {
-    fontFamily: FONT.bold,
-    fontSize: 18,
-  },
-  dateActions: {
-    alignItems: "flex-end",
-    gap: 8,
-  },
 
-  todayButton: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-  },
-
-  todayButtonText: {
-    fontFamily: FONT.semibold,
-    fontSize: 11,
-  },
   settingsSection: {
     marginTop: SPACING.xxl,
     marginBottom: SPACING.md,
   },
-
   settingsCard: {
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     padding: SPACING.lg,
   },
-
   settingsCardContent: {
     gap: 8,
   },
-
   settingsEyebrow: {
     fontFamily: FONT.bold,
     fontSize: 9,
     letterSpacing: 1.5,
   },
-
   settingsTitle: {
     fontFamily: FONT.heading,
     fontSize: 18,
   },
-
   settingsDescription: {
     fontFamily: FONT.body,
     fontSize: 12,
     lineHeight: 19,
   },
-
   settingsAction: {
     marginTop: SPACING.lg,
     minHeight: 44,
@@ -482,12 +781,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-
   settingsActionText: {
     fontFamily: FONT.semibold,
     fontSize: 12,
   },
-
   settingsArrow: {
     fontFamily: FONT.bold,
     fontSize: 19,

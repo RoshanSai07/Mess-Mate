@@ -1,12 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  DEFAULT_BEFORE_MEAL_MINUTES,
-  DEFAULT_ENDING_SOON_MINUTES,
   DEFAULT_REMINDER_TIMES,
   isValidClockTime,
-  MAX_REMINDER_OFFSET_MINUTES,
   MEALS,
-  MIN_REMINDER_OFFSET_MINUTES,
 } from "../constants/meals";
 import { DEFAULT_USER_PREFERENCES } from "../constants/preferences";
 import {
@@ -18,6 +14,7 @@ import {
 } from "../types/menu";
 import {
   AppearanceMode,
+  MealNotificationChoice,
   UserPreferences,
 } from "../types/settings";
 
@@ -27,13 +24,10 @@ const PREFERENCES_KEY = "@messmate_preferences";
 
 const APPEARANCE_MODES: AppearanceMode[] = ["system", "light", "dark"];
 
-function isValidReminderOffset(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= MIN_REMINDER_OFFSET_MINUTES &&
-    value <= MAX_REMINDER_OFFSET_MINUTES
-  );
+function isMealNotificationChoice(
+  value: unknown,
+): value is MealNotificationChoice {
+  return value === "before" || value === "custom" || value === "off";
 }
 
 function isMessType(value: unknown): value is MessType {
@@ -141,30 +135,30 @@ export async function getUserPreferences(): Promise<UserPreferences> {
       : isValidClockTime(legacyTime)
         ? legacyTime
         : DEFAULT_REMINDER_TIMES[mealType];
+    const hasLegacyChoice =
+      "enabled" in saved ||
+      "beforeMealEnabled" in saved ||
+      "mealTimeEnabled" in saved ||
+      "endingSoonEnabled" in saved;
+    const notificationChoice = isMealNotificationChoice(
+      saved.notificationChoice,
+    )
+      ? saved.notificationChoice
+      : !hasLegacyChoice
+        ? fallback.notificationChoice
+        : saved.enabled !== true
+          ? "off"
+          : saved.mealTimeEnabled === true
+            ? "custom"
+            : saved.beforeMealEnabled === true
+              ? "before"
+              : "off";
 
     return {
-      enabled: typeof saved.enabled === "boolean" ? saved.enabled : false,
       startTime,
       endTime,
-      beforeMealEnabled:
-        typeof saved.beforeMealEnabled === "boolean"
-          ? saved.beforeMealEnabled
-          : true,
-      mealTimeEnabled:
-        typeof saved.mealTimeEnabled === "boolean"
-          ? saved.mealTimeEnabled
-          : true,
-      endingSoonEnabled:
-        typeof saved.endingSoonEnabled === "boolean"
-          ? saved.endingSoonEnabled
-          : true,
+      notificationChoice,
       reminderTime,
-      beforeMealMinutes: isValidReminderOffset(saved.beforeMealMinutes)
-        ? saved.beforeMealMinutes
-        : DEFAULT_BEFORE_MEAL_MINUTES,
-      endingSoonMinutes: isValidReminderOffset(saved.endingSoonMinutes)
-        ? saved.endingSoonMinutes
-        : DEFAULT_ENDING_SOON_MINUTES,
     };
   };
 
@@ -190,12 +184,14 @@ export async function getUserPreferences(): Promise<UserPreferences> {
     return (
       !isValidClockTime(fields.startTime) ||
       !isValidClockTime(fields.endTime) ||
-      typeof fields.beforeMealEnabled !== "boolean" ||
-      typeof fields.mealTimeEnabled !== "boolean" ||
-      typeof fields.endingSoonEnabled !== "boolean" ||
+      !isMealNotificationChoice(fields.notificationChoice) ||
       !isValidClockTime(fields.reminderTime) ||
-      !isValidReminderOffset(fields.beforeMealMinutes) ||
-      !isValidReminderOffset(fields.endingSoonMinutes)
+      "enabled" in fields ||
+      "beforeMealEnabled" in fields ||
+      "mealTimeEnabled" in fields ||
+      "endingSoonEnabled" in fields ||
+      "beforeMealMinutes" in fields ||
+      "endingSoonMinutes" in fields
     );
   });
 

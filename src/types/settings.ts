@@ -1,17 +1,13 @@
 import { MealType } from "./menu";
 
 export type AppearanceMode = "system" | "light" | "dark";
+export type MealNotificationChoice = "before" | "custom" | "off";
 
 export interface MealReminderPreference {
-  enabled: boolean;
   startTime: string;
   endTime: string;
-  beforeMealEnabled: boolean;
-  mealTimeEnabled: boolean;
-  endingSoonEnabled: boolean;
+  notificationChoice: MealNotificationChoice;
   reminderTime: string;
-  beforeMealMinutes: number;
-  endingSoonMinutes: number;
 }
 
 export interface UserPreferences {

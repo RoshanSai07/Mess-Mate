@@ -215,6 +215,13 @@ function parseWorksheet(
   let currentDays: number[] = [];
 
   for (const row of rows.slice(headerIndex + 1)) {
+    // Stop parsing when the instructions section begins.
+    const isInstructionsSection = row.some((cell) =>
+      normalize(cell).includes("messserviceinstructions"),
+    );
+
+    if (isInstructionsSection) break;
+
     const firstCell = String(row[0] ?? "").trim();
 
     if (firstCell) {

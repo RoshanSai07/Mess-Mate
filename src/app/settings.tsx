@@ -6,7 +6,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -19,12 +18,7 @@ import MessTypeSelector from "../components/MessTypeSelector";
 import PrimaryButton from "../components/PrimaryButton";
 import SettingsSection from "../components/SettingsSection";
 import TimePickerField from "../components/TimePickerField";
-import {
-  getMealScheduleError,
-  MAX_REMINDER_OFFSET_MINUTES,
-  MEALS,
-  MIN_REMINDER_OFFSET_MINUTES,
-} from "../constants/meals";
+import { getMealScheduleError, MEALS } from "../constants/meals";
 import { RADIUS, SPACING } from "../constants/theme";
 import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
@@ -40,13 +34,28 @@ import {
   saveMessType,
 } from "../services/storage";
 import { MealType, MessType, SavedMenus } from "../types/menu";
-import { AppearanceMode, MealReminderPreference } from "../types/settings";
+import {
+  AppearanceMode,
+  MealNotificationChoice,
+  MealReminderPreference,
+} from "../types/settings";
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string }[] = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" },
 ];
+
+function notificationChoiceLabel(choice: MealNotificationChoice): string {
+  switch (choice) {
+    case "before":
+      return "15 minutes before";
+    case "custom":
+      return "Custom time";
+    case "off":
+      return "Off";
+  }
+}
 
 export default function SettingsScreen() {
   const { colors, preferences, updatePreferences } = useTheme();
@@ -144,12 +153,15 @@ export default function SettingsScreen() {
     }
   }
 
-  async function toggleReminder(type: MealType, enabled: boolean) {
+  async function chooseNotification(
+    type: MealType,
+    notificationChoice: MealNotificationChoice,
+  ) {
     try {
-      if (enabled) {
+      if (notificationChoice !== "off") {
         const scheduleError = getMealScheduleError(
           type,
-          { ...preferences.mealReminders[type], enabled: true },
+          { ...scheduleDrafts[type], notificationChoice },
           preferences.mealReminders,
         );
         if (scheduleError) {
@@ -157,26 +169,17 @@ export default function SettingsScreen() {
           return;
         }
 
-        if (!messType || !savedMenus?.[messType]) {
-          setNotice({
-            message:
-              "Import a menu for the selected mess before enabling reminders.",
-            kind: "info",
-          });
-          return;
-        }
-
         const permission = await requestMealReminderPermissions();
         if (!permission.granted) {
           const message =
             permission.reason === "notifications"
-              ? "Allow notifications in device settings, then enable this reminder again."
+              ? "Allow notifications in device settings, then choose this reminder again."
               : permission.reason === "exact-alarm"
-                ? "Allow Alarms & reminders access in device settings for on-time reminders, then try again."
-                : "Local meal notifications are only available in the Android and iOS app.";
+                ? "Allow reminders to be scheduled on time in device settings, then try again."
+                : "Notifications are not available on this device.";
           setNotice({ message, kind: "error" });
           if (permission.reason !== "unsupported") {
-            Alert.alert("Notifications are not enabled", message, [
+            Alert.alert("Notifications unavailable", message, [
               { text: "Not now", style: "cancel" },
               {
                 text: "Open Settings",
@@ -188,7 +191,7 @@ export default function SettingsScreen() {
                     );
                     setNotice({
                       message:
-                        "Open your device settings and allow notifications and Alarms & reminders for MessMate.",
+                        "Open your device settings and allow notifications and reminders for this app.",
                       kind: "error",
                     });
                   });
@@ -204,19 +207,26 @@ export default function SettingsScreen() {
         ...current,
         mealReminders: {
           ...current.mealReminders,
-          [type]: { ...current.mealReminders[type], enabled },
+          [type]: {
+            ...current.mealReminders[type],
+            notificationChoice,
+          },
         },
+      }));
+      setScheduleDrafts((current) => ({
+        ...current,
+        [type]: { ...current[type], notificationChoice },
       }));
       await reconcileMealNotifications();
       setNotice({
-        message: `${MEALS.find((meal) => meal.type === type)?.label ?? "Meal"} reminder ${enabled ? "enabled" : "disabled"}.`,
+        message: `${MEALS.find((meal) => meal.type === type)?.label ?? "Meal"} notification set to ${notificationChoiceLabel(notificationChoice)}.`,
         kind: "success",
       });
     } catch (error) {
       console.error("Could not save reminder preference:", error);
       setNotice({
         message:
-          "Your reminder preference was saved, but the notification schedule could not be updated.",
+          "Your notification choice was saved, but the schedule could not be updated.",
         kind: "error",
       });
     }
@@ -236,7 +246,7 @@ export default function SettingsScreen() {
     const draft = scheduleDrafts[type];
     const validationError = getMealScheduleError(
       type,
-      { ...draft, enabled: preferences.mealReminders[type].enabled },
+      draft,
       preferences.mealReminders,
     );
 
@@ -258,12 +268,8 @@ export default function SettingsScreen() {
             ...current.mealReminders[type],
             startTime: draft.startTime,
             endTime: draft.endTime,
-            beforeMealEnabled: draft.beforeMealEnabled,
-            mealTimeEnabled: draft.mealTimeEnabled,
-            endingSoonEnabled: draft.endingSoonEnabled,
+            notificationChoice: draft.notificationChoice,
             reminderTime: draft.reminderTime,
-            beforeMealMinutes: draft.beforeMealMinutes,
-            endingSoonMinutes: draft.endingSoonMinutes,
           },
         },
       }));
@@ -463,7 +469,7 @@ export default function SettingsScreen() {
 
         <SettingsSection
           title="MEAL REMINDERS"
-          description="Choose any combination of before, custom-time, and ending alerts. Notifications use your device's local time."
+          description="Choose one notification for each meal."
         >
           <View style={styles.reminderList}>
             {MEALS.map((meal) => {
@@ -472,18 +478,12 @@ export default function SettingsScreen() {
               const scheduleChanged =
                 reminder.startTime !== savedReminder.startTime ||
                 reminder.endTime !== savedReminder.endTime ||
-                reminder.beforeMealEnabled !==
-                  savedReminder.beforeMealEnabled ||
-                reminder.mealTimeEnabled !== savedReminder.mealTimeEnabled ||
-                reminder.endingSoonEnabled !== savedReminder.endingSoonEnabled ||
-                reminder.reminderTime !== savedReminder.reminderTime ||
-                reminder.beforeMealMinutes !==
-                  savedReminder.beforeMealMinutes ||
-                reminder.endingSoonMinutes !==
-                  savedReminder.endingSoonMinutes;
+                reminder.notificationChoice !==
+                  savedReminder.notificationChoice ||
+                reminder.reminderTime !== savedReminder.reminderTime;
               const scheduleError = getMealScheduleError(
                 meal.type,
-                { ...reminder, enabled: savedReminder.enabled },
+                reminder,
                 preferences.mealReminders,
               );
 
@@ -509,23 +509,6 @@ export default function SettingsScreen() {
                         {reminder.startTime}–{reminder.endTime}
                       </Text>
                     </View>
-                    <Switch
-                      accessibilityLabel={`${meal.label} reminder`}
-                      value={savedReminder.enabled}
-                      disabled={savingMeal !== null}
-                      onValueChange={(enabled) =>
-                        void toggleReminder(meal.type, enabled)
-                      }
-                      thumbColor={
-                        savedReminder.enabled
-                          ? colors.accent
-                          : colors.surfaceRaised
-                      }
-                      trackColor={{
-                        false: colors.border,
-                        true: colors.accentSoft,
-                      }}
-                    />
                   </View>
 
                   <Text style={[styles.groupLabel, { color: colors.textMuted }]}>
@@ -551,65 +534,51 @@ export default function SettingsScreen() {
                   <Text style={[styles.groupLabel, { color: colors.textMuted }]}>
                     NOTIFICATIONS
                   </Text>
-                  <StageToggle
-                    label="Before meal"
-                    detail={`${reminder.beforeMealMinutes} min before the start`}
-                    value={reminder.beforeMealEnabled}
-                    onChange={(beforeMealEnabled) =>
-                      updateScheduleDraft(meal.type, { beforeMealEnabled })
-                    }
-                    colors={colors}
-                  />
-                  {reminder.beforeMealEnabled ? (
-                    <OffsetControl
-                      label="Before-meal offset"
-                      detail="Before the start"
-                      value={reminder.beforeMealMinutes}
-                      onChange={(beforeMealMinutes) =>
-                        updateScheduleDraft(meal.type, { beforeMealMinutes })
-                      }
-                      colors={colors}
-                    />
-                  ) : null}
-                  <StageToggle
-                    label="Custom time"
-                    detail="Choose a time within the meal break"
-                    value={reminder.mealTimeEnabled}
-                    onChange={(mealTimeEnabled) =>
-                      updateScheduleDraft(meal.type, { mealTimeEnabled })
-                    }
-                    colors={colors}
-                  />
-                  {reminder.mealTimeEnabled ? (
+                  <View style={styles.choiceList}>
+                    {(
+                      [
+                        {
+                          value: "before",
+                          label: "15 minutes before",
+                          detail: "Before the meal starts",
+                        },
+                        {
+                          value: "custom",
+                          label: "Custom time",
+                          detail: "Choose any time",
+                        },
+                        {
+                          value: "off",
+                          label: "Off",
+                          detail: "No notification",
+                        },
+                      ] as const
+                    ).map((option) => (
+                      <NotificationChoiceOption
+                        key={option.value}
+                        label={option.label}
+                        detail={option.detail}
+                        selected={
+                          savedReminder.notificationChoice === option.value
+                        }
+                        disabled={savingMeal !== null}
+                        onPress={() =>
+                          void chooseNotification(meal.type, option.value)
+                        }
+                        colors={colors}
+                      />
+                    ))}
+                  </View>
+                  {reminder.notificationChoice === "custom" ? (
                     <View style={styles.customTimeField}>
                       <TimePickerField
-                        label="NOTIFY AT"
+                        label="TIME"
                         value={reminder.reminderTime}
                         onChange={(reminderTime) =>
                           updateScheduleDraft(meal.type, { reminderTime })
                         }
                       />
                     </View>
-                  ) : null}
-                  <StageToggle
-                    label="Ending soon"
-                    detail={`${reminder.endingSoonMinutes} min before the end`}
-                    value={reminder.endingSoonEnabled}
-                    onChange={(endingSoonEnabled) =>
-                      updateScheduleDraft(meal.type, { endingSoonEnabled })
-                    }
-                    colors={colors}
-                  />
-                  {reminder.endingSoonEnabled ? (
-                    <OffsetControl
-                      label="Ending-soon offset"
-                      detail="Before the end"
-                      value={reminder.endingSoonMinutes}
-                      onChange={(endingSoonMinutes) =>
-                        updateScheduleDraft(meal.type, { endingSoonMinutes })
-                      }
-                      colors={colors}
-                    />
                   ) : null}
 
                   {scheduleError ? (
@@ -724,114 +693,49 @@ export default function SettingsScreen() {
   );
 }
 
-function StageToggle({
+function NotificationChoiceOption({
   label,
   detail,
-  value,
-  onChange,
+  selected,
+  disabled,
+  onPress,
   colors,
 }: {
   label: string;
   detail: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
+  selected: boolean;
+  disabled: boolean;
+  onPress: () => void;
   colors: ReturnType<typeof useTheme>["colors"];
 }) {
   return (
-    <View style={styles.stageToggleRow}>
-      <View style={styles.stageInfo}>
-        <Text style={[styles.stageName, { color: colors.text }]}>{label}</Text>
-        <Text style={[styles.stageDetail, { color: colors.textMuted }]}>
-          {detail}
-        </Text>
-      </View>
-      <Switch
-        accessibilityLabel={`${label} notification`}
-        value={value}
-        onValueChange={onChange}
-        thumbColor={value ? colors.accent : colors.surfaceRaised}
-        trackColor={{ false: colors.border, true: colors.accentSoft }}
-      />
-    </View>
-  );
-}
-
-function OffsetControl({
-  label,
-  detail,
-  value,
-  onChange,
-  colors,
-}: {
-  label: string;
-  detail: string;
-  value: number;
-  onChange: (value: number) => void;
-  colors: ReturnType<typeof useTheme>["colors"];
-}) {
-  const canDecrease = value > MIN_REMINDER_OFFSET_MINUTES;
-  const canIncrease = value < MAX_REMINDER_OFFSET_MINUTES;
-
-  return (
-    <View
-      style={[
-        styles.offsetRow,
-        { borderTopColor: colors.border },
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.choiceRow,
+        { opacity: disabled ? 0.5 : pressed ? 0.75 : 1 },
       ]}
     >
-      <View style={styles.offsetInfo}>
-        <Text style={[styles.offsetLabel, { color: colors.text }]}>
-          {label}
-        </Text>
-        <Text style={[styles.offsetDetail, { color: colors.textMuted }]}>
+      <View
+        style={[
+          styles.radioOuter,
+          { borderColor: selected ? colors.accent : colors.border },
+        ]}
+      >
+        {selected ? (
+          <View style={[styles.radioInner, { backgroundColor: colors.accent }]} />
+        ) : null}
+      </View>
+      <View style={styles.choiceInfo}>
+        <Text style={[styles.choiceName, { color: colors.text }]}>{label}</Text>
+        <Text style={[styles.choiceDetail, { color: colors.textMuted }]}>
           {detail}
         </Text>
       </View>
-      <View style={styles.offsetControls}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Decrease ${label.toLowerCase()} offset`}
-          accessibilityState={{ disabled: !canDecrease }}
-          disabled={!canDecrease}
-          onPress={() =>
-            onChange(Math.max(MIN_REMINDER_OFFSET_MINUTES, value - 5))
-          }
-          style={[
-            styles.stepButton,
-            {
-              backgroundColor: colors.surfaceRaised,
-              opacity: canDecrease ? 1 : 0.45,
-            },
-          ]}
-        >
-          <Text style={[styles.stepText, { color: colors.text }]}>−</Text>
-        </Pressable>
-        <Text
-          accessibilityLabel={`${value} minutes`}
-          style={[styles.offsetValue, { color: colors.textSecondary }]}
-        >
-          {value} min
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Increase ${label.toLowerCase()} offset`}
-          accessibilityState={{ disabled: !canIncrease }}
-          disabled={!canIncrease}
-          onPress={() =>
-            onChange(Math.min(MAX_REMINDER_OFFSET_MINUTES, value + 5))
-          }
-          style={[
-            styles.stepButton,
-            {
-              backgroundColor: colors.surfaceRaised,
-              opacity: canIncrease ? 1 : 0.45,
-            },
-          ]}
-        >
-          <Text style={[styles.stepText, { color: colors.text }]}>+</Text>
-        </Pressable>
-      </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -929,72 +833,42 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: SPACING.sm,
   },
-  stageToggleRow: {
-    minHeight: 50,
+  choiceList: {
+    gap: SPACING.sm,
+  },
+  choiceRow: {
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: SPACING.md,
   },
-  stageInfo: {
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  choiceInfo: {
     flex: 1,
   },
-  stageName: {
+  choiceName: {
     fontFamily: FONT.medium,
     fontSize: 13,
   },
-  stageDetail: {
+  choiceDetail: {
     fontFamily: FONT.body,
     fontSize: 11,
     marginTop: 2,
   },
   customTimeField: {
     marginBottom: SPACING.sm,
-  },
-  offsetRow: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: SPACING.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
-  },
-  offsetInfo: {
-    flex: 1,
-  },
-  offsetLabel: {
-    fontFamily: FONT.medium,
-    fontSize: 13,
-  },
-  offsetDetail: {
-    fontFamily: FONT.body,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  offsetControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  stepButton: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stepText: {
-    fontFamily: FONT.medium,
-    fontSize: 19,
-    lineHeight: 23,
-  },
-  offsetValue: {
-    width: 48,
-    textAlign: "center",
-    fontFamily: FONT.medium,
-    fontSize: 12,
   },
   validation: {
     fontFamily: FONT.medium,

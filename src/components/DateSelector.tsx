@@ -1,6 +1,7 @@
+import type { ComponentRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { FONT } from "../constants/typography";
-import { RADIUS } from "../constants/theme";
 import { useTheme } from "../hooks/useTheme";
 import { DailyMenu } from "../types/menu";
 
@@ -9,6 +10,7 @@ interface Props {
   selectedDate: string;
   todayDate: string;
   onSelect: (date: string) => void;
+  scrollToTodayKey?: number;
 }
 
 export default function DateSelector({
@@ -16,13 +18,50 @@ export default function DateSelector({
   selectedDate,
   todayDate,
   onSelect,
+  scrollToTodayKey = 0,
 }: Props) {
   const { colors } = useTheme();
 
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+
+  function scrollToDate(dateToScroll: string, animated = false) {
+    if (!containerWidth) return;
+
+    const index = days.findIndex((day) => day.date === dateToScroll);
+
+    if (index === -1) return;
+
+    const itemWidth = 56;
+    const gap = 9;
+
+    const itemPosition = index * (itemWidth + gap);
+    const centeredPosition = itemPosition - (containerWidth - itemWidth) / 2;
+
+    scrollRef.current?.scrollTo({
+      x: Math.max(0, centeredPosition),
+      animated,
+    });
+  }
+
+  // Initially position the selector at today's date.
+  useEffect(() => {
+    scrollToDate(todayDate);
+  }, [days, todayDate, containerWidth]);
+
+  // Return to today when the external trigger changes.
+  useEffect(() => {
+    if (scrollToTodayKey > 0) {
+      scrollToDate(todayDate, true);
+    }
+  }, [scrollToTodayKey]);
+
   return (
     <ScrollView
+      ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
+      onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
       contentContainerStyle={styles.container}
     >
       {days.map((day) => {
@@ -63,11 +102,15 @@ export default function DateSelector({
                 },
               ]}
             >
-              {date.toLocaleDateString("en-IN", { weekday: "short" })}
+              {date.toLocaleDateString("en-IN", {
+                weekday: "short",
+              })}
             </Text>
+
             <Text style={[styles.number, { color: foreground }]}>
               {date.getDate()}
             </Text>
+
             <View
               style={[
                 styles.marker,
@@ -91,8 +134,8 @@ const styles = StyleSheet.create({
   },
   day: {
     width: 56,
-    height: 76,
-    borderRadius: RADIUS.md,
+    height: 70,
+    borderRadius: 7,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

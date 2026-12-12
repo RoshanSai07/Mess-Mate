@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +13,7 @@ import { MessType } from "../types/menu";
 export default function MenuScreen() {
   const { colors, preferences } = useTheme();
   const { menus, messType, loading, error, selectMessType } = useMenu();
+  const { date } = useLocalSearchParams<{ date?: string }>();
   const [notice, setNotice] = useState<{
     message: string;
     kind: NoticeKind;
@@ -30,7 +31,8 @@ export default function MenuScreen() {
     } catch (selectionError) {
       console.error("Could not save mess type:", selectionError);
       setNotice({
-        message: "Your mess type could not be saved.",
+        message:
+          "Your mess selection was saved, but meal reminders could not be updated.",
         kind: "error",
       });
     }
@@ -71,11 +73,13 @@ export default function MenuScreen() {
 
   return (
     <MenuExperience
+      key={typeof date === "string" ? date : "menu"}
       menus={menus}
       messType={messType}
       displayName={preferences.displayName}
       onSettingsPress={() => router.push("/settings")}
       onMessTypeChange={(type) => void changeMessType(type)}
+      initialDate={typeof date === "string" ? date : undefined}
       onReplaceMenu={() => router.replace("/")}
       notice={notice}
       onDismissNotice={() => setNotice(null)}

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FONT } from "../constants/typography";
-import { MessType } from "../types/menu";
 import { useTheme } from "../hooks/useTheme";
+import { MessType } from "../types/menu";
 
 const MESS_TYPES: MessType[] = ["Veg & Non-Veg", "Special"];
 
@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
     minHeight: 60,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 5,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

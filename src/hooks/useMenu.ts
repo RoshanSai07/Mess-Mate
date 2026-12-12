@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
+import { reconcileMealNotifications } from "../services/notifications";
 import { getMessType, getMenus, saveMessType } from "../services/storage";
 import { MessType, SavedMenus } from "../types/menu";
 
@@ -36,6 +37,7 @@ export function useMenu() {
   const selectMessType = useCallback(async (type: MessType) => {
     await saveMessType(type);
     setMessType(type);
+    await reconcileMealNotifications();
   }, []);
 
   useFocusEffect(

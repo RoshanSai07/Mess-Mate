@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isReminderTimeInMealWindow } from "../constants/meals";
 import { DEFAULT_USER_PREFERENCES } from "../constants/preferences";
 import {
   ImportedMenus,
@@ -99,7 +100,11 @@ export async function getUserPreferences(): Promise<UserPreferences> {
     return {
       enabled:
         typeof saved?.enabled === "boolean" ? saved.enabled : fallback.enabled,
-      time: typeof saved?.time === "string" ? saved.time : fallback.time,
+      time:
+        typeof saved?.time === "string" &&
+        isReminderTimeInMealWindow(mealType, saved.time)
+          ? saved.time
+          : fallback.time,
     };
   };
 

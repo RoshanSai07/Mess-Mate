@@ -1,23 +1,16 @@
 import { useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { RADIUS, SPACING } from "../constants/theme";
+import { FONT } from "../constants/typography";
+import { useTheme } from "../hooks/useTheme";
+import { MessType, SavedMenus } from "../types/menu";
 import AppHeader from "./AppHeader";
 import DateSelector from "./DateSelector";
 import EmptyState from "./EmptyState";
 import FeedbackNotice, { NoticeKind } from "./FeedbackNotice";
 import MealSection from "./MealSection";
-import MessTypeSelector from "./MessTypeSelector";
 import PrimaryButton from "./PrimaryButton";
-import { FONT } from "../constants/typography";
-import { RADIUS, SPACING } from "../constants/theme";
-import { useTheme } from "../hooks/useTheme";
-import { MessType, SavedMenus } from "../types/menu";
 
 interface Props {
   menus: SavedMenus;
@@ -25,6 +18,7 @@ interface Props {
   displayName: string;
   onSettingsPress: () => void;
   onMessTypeChange: (type: MessType) => void;
+  initialDate?: string;
   onReplaceMenu?: () => void;
   notice?: { message: string; kind: NoticeKind } | null;
   onDismissNotice?: () => void;
@@ -46,13 +40,16 @@ export default function MenuExperience({
   displayName,
   onSettingsPress,
   onMessTypeChange,
+  initialDate,
   onReplaceMenu,
   notice,
   onDismissNotice,
 }: Props) {
   const { colors } = useTheme();
   const menu = menus[messType] ?? null;
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(
+    initialDate ?? null,
+  );
   const now = new Date();
   const todayDate = getLocalDateKey(now);
   const selectedDay =
@@ -62,6 +59,7 @@ export default function MenuExperience({
     null;
   const date = selectedDay ? new Date(`${selectedDay.date}T12:00:00`) : now;
   const isToday = selectedDay?.date === todayDate;
+  const [scrollToTodayKey, setScrollToTodayKey] = useState(0);
 
   return (
     <SafeAreaView
@@ -80,21 +78,10 @@ export default function MenuExperience({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <AppHeader onSettingsPress={onSettingsPress} />
-
-        <Text style={[styles.greeting, { color: colors.textSecondary }]}>
-          {getGreeting(now.getHours(), displayName.trim())}
-        </Text>
-        <Text style={[styles.intro, { color: colors.textMuted }]}>
-          A thoughtful day starts at the table.
-        </Text>
-
-        <View style={styles.selectorSection}>
-          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-            SHOW MENU FOR
-          </Text>
-          <MessTypeSelector selected={messType} onSelect={onMessTypeChange} />
-        </View>
+        <AppHeader
+          displayName={displayName}
+          onSettingsPress={onSettingsPress}
+        />
 
         {menu ? (
           menu.days.length ? (
@@ -109,13 +96,12 @@ export default function MenuExperience({
                 ]}
               >
                 <View
-                  style={[
-                    styles.monthRule,
-                    { backgroundColor: colors.accent },
-                  ]}
+                  style={[styles.monthRule, { backgroundColor: colors.accent }]}
                 />
                 <View style={styles.monthInfo}>
-                  <Text style={[styles.monthLabel, { color: colors.textMuted }]}>
+                  <Text
+                    style={[styles.monthLabel, { color: colors.textMuted }]}
+                  >
                     CURRENT MENU
                   </Text>
                   <Text style={[styles.monthName, { color: colors.text }]}>
@@ -141,19 +127,48 @@ export default function MenuExperience({
                   >
                     AVAILABLE DAYS
                   </Text>
+
                   <Text style={[styles.dateTitle, { color: colors.text }]}>
                     {date.toLocaleDateString("en-IN", { weekday: "long" })}
                   </Text>
                 </View>
-                <Text
-                  style={[styles.dateValue, { color: colors.textSecondary }]}
-                >
-                  {date.toLocaleDateString("en-IN", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}
-                </Text>
+
+                <View style={styles.dateActions}>
+                  {!isToday &&
+                  menu?.days.some((day) => day.date === todayDate) ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Return to today's menu"
+                      onPress={() => {
+                        setSelectedDate(todayDate);
+                        setScrollToTodayKey((key) => key + 1);
+                      }}
+                      style={({ pressed }) => [
+                        styles.todayButton,
+                        {
+                          backgroundColor: colors.accentSoft,
+                          opacity: pressed ? 0.65 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.todayButtonText, { color: colors.text }]}
+                      >
+                        ↺ Today
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  <Text
+                    style={[styles.dateValue, { color: colors.textSecondary }]}
+                  >
+                    {date.toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </Text>
+                </View>
               </View>
 
               <DateSelector
@@ -161,16 +176,14 @@ export default function MenuExperience({
                 selectedDate={selectedDay?.date ?? ""}
                 todayDate={todayDate}
                 onSelect={setSelectedDate}
+                scrollToTodayKey={scrollToTodayKey}
               />
 
               {selectedDay ? (
                 <View style={styles.meals}>
                   <View style={styles.mealHeading}>
                     <Text
-                      style={[
-                        styles.sectionLabel,
-                        { color: colors.textMuted },
-                      ]}
+                      style={[styles.sectionLabel, { color: colors.textMuted }]}
                     >
                       {isToday ? "TODAY'S TABLE" : "MENU FOR THIS DAY"}
                     </Text>
@@ -213,7 +226,7 @@ export default function MenuExperience({
           </EmptyState>
         )}
 
-        {onReplaceMenu && menu ? (
+        {/* {onReplaceMenu && menu ? (
           <Pressable
             accessibilityRole="button"
             onPress={onReplaceMenu}
@@ -229,7 +242,62 @@ export default function MenuExperience({
               →
             </Text>
           </Pressable>
-        ) : null}
+        ) : null} */}
+
+        <View style={styles.settingsSection}>
+          <View
+            style={[
+              styles.settingsCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={styles.settingsCardContent}>
+              <Text
+                style={[styles.settingsEyebrow, { color: colors.textMuted }]}
+              >
+                MAKE IT YOURS
+              </Text>
+
+              <Text style={[styles.settingsTitle, { color: colors.text }]}>
+                Need to change something?
+              </Text>
+
+              <Text
+                style={[
+                  styles.settingsDescription,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                Update your profile, switch your mess menu or import a new
+                monthly menu.
+              </Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+              onPress={onSettingsPress}
+              style={({ pressed }) => [
+                styles.settingsAction,
+                {
+                  backgroundColor: colors.accentSoft,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.settingsActionText, { color: colors.text }]}>
+                Manage settings
+              </Text>
+
+              <Text style={[styles.settingsArrow, { color: colors.accent }]}>
+                →
+              </Text>
+            </Pressable>
+          </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -260,13 +328,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: SPACING.xl,
   },
-  selectorSection: {
-    marginBottom: SPACING.xl,
-    gap: SPACING.sm,
-  },
   monthCard: {
     minHeight: 93,
-    borderRadius: RADIUS.md,
+    borderRadius: 7,
     borderWidth: 1,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
@@ -275,7 +339,7 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   monthRule: {
-    width: 3,
+    width: 5,
     alignSelf: "stretch",
     borderRadius: 2,
   },
@@ -294,7 +358,7 @@ const styles = StyleSheet.create({
   },
   typeBadge: {
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 10,
+    paddingHorizontal: 15,
     paddingVertical: 6,
     maxWidth: 125,
   },
@@ -314,11 +378,11 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontFamily: FONT.bold,
     fontSize: 10,
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
   },
   dateTitle: {
     fontFamily: FONT.heading,
-    fontSize: 22,
+    fontSize: 24,
     marginTop: 6,
   },
   dateValue: {
@@ -361,5 +425,71 @@ const styles = StyleSheet.create({
   replaceArrow: {
     fontFamily: FONT.bold,
     fontSize: 18,
+  },
+  dateActions: {
+    alignItems: "flex-end",
+    gap: 8,
+  },
+
+  todayButton: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+  },
+
+  todayButtonText: {
+    fontFamily: FONT.semibold,
+    fontSize: 11,
+  },
+  settingsSection: {
+    marginTop: SPACING.xxl,
+    marginBottom: SPACING.md,
+  },
+
+  settingsCard: {
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    padding: SPACING.lg,
+  },
+
+  settingsCardContent: {
+    gap: 8,
+  },
+
+  settingsEyebrow: {
+    fontFamily: FONT.bold,
+    fontSize: 9,
+    letterSpacing: 1.5,
+  },
+
+  settingsTitle: {
+    fontFamily: FONT.heading,
+    fontSize: 18,
+  },
+
+  settingsDescription: {
+    fontFamily: FONT.body,
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  settingsAction: {
+    marginTop: SPACING.lg,
+    minHeight: 44,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  settingsActionText: {
+    fontFamily: FONT.semibold,
+    fontSize: 12,
+  },
+
+  settingsArrow: {
+    fontFamily: FONT.bold,
+    fontSize: 19,
   },
 });

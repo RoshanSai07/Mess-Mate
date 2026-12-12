@@ -67,7 +67,7 @@ export default function FeedbackNotice({
           },
         ]}
       >
-        <View style={[styles.indicator, { backgroundColor: indicator }]} />
+        {/* <View style={[styles.indicator, { backgroundColor: indicator }]} /> */}
 
         <Text style={[styles.message, { color: foreground }]}>{message}</Text>
 
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     minHeight: 46,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 5,
     paddingHorizontal: 13,
     paddingVertical: 10,
     flexDirection: "row",

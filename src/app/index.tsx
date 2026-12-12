@@ -18,6 +18,7 @@ import { FONT, TYPE_SIZE } from "../constants/typography";
 import { RADIUS, SPACING } from "../constants/theme";
 import { useTheme } from "../hooks/useTheme";
 import { importMenuFromExcel } from "../services/importMenu";
+import { reconcileMealNotifications } from "../services/notifications";
 import { getMenus, getMessType, saveMessType } from "../services/storage";
 import { MessType, SavedMenus } from "../types/menu";
 
@@ -69,6 +70,7 @@ export default function HomeScreen() {
     try {
       await saveMessType(type);
       setMessType(type);
+      await reconcileMealNotifications();
       setNotice({
         message: menus?.[type]
           ? `${type} selected. Showing its saved menu.`
@@ -78,7 +80,8 @@ export default function HomeScreen() {
     } catch (error) {
       console.error("Could not save mess type:", error);
       setNotice({
-        message: "Your mess type could not be saved. Please try again.",
+        message:
+          "Your mess selection was saved, but meal reminders could not be updated.",
         kind: "error",
       });
     }
@@ -101,6 +104,17 @@ export default function HomeScreen() {
       if (!importedMenus) return;
 
       setMenus(importedMenus);
+      try {
+        await reconcileMealNotifications();
+      } catch (error) {
+        console.error("Could not update reminders after menu import:", error);
+        setNotice({
+          message:
+            "Both menus were saved, but meal reminders could not be updated.",
+          kind: "error",
+        });
+        return;
+      }
       setNotice({
         message: `Both menus are saved offline. Showing ${messType}.`,
         kind: "success",

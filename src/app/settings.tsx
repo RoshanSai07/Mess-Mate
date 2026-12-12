@@ -1,6 +1,8 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
+  Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,15 +18,19 @@ import FeedbackNotice, { NoticeKind } from "../components/FeedbackNotice";
 import MessTypeSelector from "../components/MessTypeSelector";
 import PrimaryButton from "../components/PrimaryButton";
 import SettingsSection from "../components/SettingsSection";
-import { MEALS } from "../constants/meals";
-import { FONT } from "../constants/typography";
+import { isReminderTimeInMealWindow, MEALS } from "../constants/meals";
 import { RADIUS, SPACING } from "../constants/theme";
+import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
 import { importMenuFromExcel } from "../services/importMenu";
 import {
+  reconcileMealNotifications,
+  requestMealReminderPermissions,
+} from "../services/notifications";
+import {
   deleteMenu,
-  getMessType,
   getMenus,
+  getMessType,
   saveMessType,
 } from "../services/storage";
 import { MealType, MessType, SavedMenus } from "../types/menu";
@@ -35,8 +41,6 @@ const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string }[] = [
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" },
 ];
-
-const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export default function SettingsScreen() {
   const { colors, preferences, updatePreferences } = useTheme();
@@ -104,6 +108,7 @@ export default function SettingsScreen() {
     try {
       await saveMessType(type);
       setMessType(type);
+      await reconcileMealNotifications();
       setNotice({
         message: savedMenus?.[type]
           ? `${type} selected. Its saved menu will show on Home.`
@@ -113,7 +118,8 @@ export default function SettingsScreen() {
     } catch (error) {
       console.error("Could not save mess type:", error);
       setNotice({
-        message: "Your mess type could not be saved. Please try again.",
+        message:
+          "Your mess selection was saved, but meal reminders could not be updated.",
         kind: "error",
       });
     }
@@ -137,6 +143,50 @@ export default function SettingsScreen() {
 
   async function toggleReminder(type: MealType, enabled: boolean) {
     try {
+      if (enabled) {
+        if (!messType || !savedMenus?.[messType]) {
+          setNotice({
+            message:
+              "Import a menu for the selected mess before enabling reminders.",
+            kind: "info",
+          });
+          return;
+        }
+
+        const permission = await requestMealReminderPermissions();
+        if (!permission.granted) {
+          const message =
+            permission.reason === "notifications"
+              ? "Allow notifications in device settings, then enable this reminder again."
+              : permission.reason === "exact-alarm"
+                ? "Allow Alarms & reminders access in device settings for on-time reminders, then try again."
+                : "Local meal notifications are only available in the Android and iOS app.";
+          setNotice({ message, kind: "error" });
+          if (permission.reason !== "unsupported") {
+            Alert.alert("Notifications are not enabled", message, [
+              { text: "Not now", style: "cancel" },
+              {
+                text: "Open Settings",
+                onPress: () => {
+                  void Linking.openSettings().catch((error) => {
+                    console.error(
+                      "Could not open notification settings:",
+                      error,
+                    );
+                    setNotice({
+                      message:
+                        "Open your device settings and allow notifications and Alarms & reminders for MessMate.",
+                      kind: "error",
+                    });
+                  });
+                },
+              },
+            ]);
+          }
+          return;
+        }
+      }
+
       await updatePreferences((current) => ({
         ...current,
         mealReminders: {
@@ -144,10 +194,16 @@ export default function SettingsScreen() {
           [type]: { ...current.mealReminders[type], enabled },
         },
       }));
+      await reconcileMealNotifications();
+      setNotice({
+        message: `${MEALS.find((meal) => meal.type === type)?.label ?? "Meal"} reminder ${enabled ? "enabled" : "disabled"}.`,
+        kind: "success",
+      });
     } catch (error) {
       console.error("Could not save reminder preference:", error);
       setNotice({
-        message: "Your reminder preference could not be saved.",
+        message:
+          "Your reminder preference was saved, but the notification schedule could not be updated.",
         kind: "error",
       });
     }
@@ -155,9 +211,14 @@ export default function SettingsScreen() {
 
   async function saveReminderTime(type: MealType) {
     const time = timeDrafts[type];
-    if (!TIME_PATTERN.test(time)) {
+    if (!isReminderTimeInMealWindow(type, time)) {
+      const meal = MEALS.find((candidate) => candidate.type === type);
+      setTimeDrafts((current) => ({
+        ...current,
+        [type]: preferences.mealReminders[type].time,
+      }));
       setNotice({
-        message: "Enter a reminder time in 24-hour format, such as 07:30.",
+        message: `Choose a time between ${meal?.startTime ?? "the meal start"} and ${meal?.endTime ?? "the meal end"} (end time is excluded).`,
         kind: "error",
       });
       return;
@@ -171,11 +232,13 @@ export default function SettingsScreen() {
           [type]: { ...current.mealReminders[type], time },
         },
       }));
+      await reconcileMealNotifications();
       setNotice({ message: "Reminder time saved.", kind: "success" });
     } catch (error) {
       console.error("Could not save reminder time:", error);
       setNotice({
-        message: "The reminder time could not be saved.",
+        message:
+          "The reminder time was saved, but notifications could not be rescheduled.",
         kind: "error",
       });
     }
@@ -197,10 +260,23 @@ export default function SettingsScreen() {
       const importedMenus = await importMenuFromExcel();
       if (importedMenus) {
         setSavedMenus(importedMenus);
-        setNotice({
-          message: `Both menus are saved offline. ${messType} remains selected.`,
-          kind: "success",
-        });
+        try {
+          await reconcileMealNotifications();
+          setNotice({
+            message: `Both menus are saved offline. ${messType} remains selected.`,
+            kind: "success",
+          });
+        } catch (error) {
+          console.error(
+            "Could not update reminders after menu replacement:",
+            error,
+          );
+          setNotice({
+            message:
+              "Both menus were saved, but meal reminders could not be updated.",
+            kind: "error",
+          });
+        }
       }
     } catch (error) {
       console.error("Menu replacement failed:", error);
@@ -221,6 +297,17 @@ export default function SettingsScreen() {
     try {
       await deleteMenu();
       setConfirmDelete(false);
+      try {
+        await reconcileMealNotifications();
+      } catch (error) {
+        console.error("Could not cancel reminders after menu deletion:", error);
+        setNotice({
+          message:
+            "The menu was deleted, but some meal reminders could not be cancelled.",
+          kind: "error",
+        });
+        return;
+      }
       router.back();
     } catch (error) {
       console.error("Could not delete saved menu:", error);
@@ -248,7 +335,7 @@ export default function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <AppHeader onBackPress={() => router.back()} />
+        <AppHeader variant="page" onBackPress={() => router.back()} />
         <Text style={[styles.heading, { color: colors.text }]}>Settings</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           Your preferences, saved privately on this device.
@@ -327,7 +414,7 @@ export default function SettingsScreen() {
 
         <SettingsSection
           title="MEAL REMINDERS"
-          description="Choose a meal and time. Reminder scheduling will be enabled in a later update."
+          description="Reminders are scheduled only on available menu days and expire when each meal ends."
         >
           <View style={styles.reminderList}>
             {MEALS.map((meal) => {
@@ -350,12 +437,9 @@ export default function SettingsScreen() {
                         {meal.label}
                       </Text>
                       <Text
-                        style={[
-                          styles.mealTime,
-                          { color: colors.textMuted },
-                        ]}
+                        style={[styles.mealTime, { color: colors.textMuted }]}
                       >
-                        Default time · {meal.time}
+                        Daily window · {meal.startTime}–{meal.endTime}
                       </Text>
                     </View>
                     <Switch
@@ -415,7 +499,8 @@ export default function SettingsScreen() {
             loading={importing}
           />
           <Text style={[styles.localNote, { color: colors.textMuted }]}>
-            Both sheets are saved together. A failed import keeps your current menus.
+            Both sheets are saved together. A failed import keeps your current
+            menus.
           </Text>
         </SettingsSection>
 
@@ -453,7 +538,6 @@ export default function SettingsScreen() {
             </Text>
           </Pressable>
         </SettingsSection>
-
       </ScrollView>
 
       <ConfirmDialog
@@ -513,7 +597,7 @@ const styles = StyleSheet.create({
   textInput: {
     minHeight: 50,
     borderWidth: 1,
-    borderRadius: RADIUS.sm,
+    borderRadius: 5,
     paddingHorizontal: 14,
     fontFamily: FONT.body,
     fontSize: 14,
@@ -526,7 +610,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 46,
     borderWidth: 1,
-    borderRadius: RADIUS.sm,
+    borderRadius: 5,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
@@ -540,7 +624,7 @@ const styles = StyleSheet.create({
   },
   reminderCard: {
     borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderRadius: 5,
     padding: SPACING.lg,
   },
   reminderTop: {
@@ -584,7 +668,7 @@ const styles = StyleSheet.create({
   },
   infoCard: {
     borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderRadius: 7,
     padding: SPACING.lg,
   },
   infoTitle: {

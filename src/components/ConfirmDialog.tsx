@@ -1,6 +1,6 @@
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { FONT } from "../constants/typography";
 import { RADIUS, SPACING } from "../constants/theme";
+import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
 
 interface Props {
@@ -63,7 +63,9 @@ export default function ConfirmDialog({
               style={[
                 styles.action,
                 {
-                  backgroundColor: destructive ? colors.dangerSoft : colors.accent,
+                  backgroundColor: destructive
+                    ? colors.dangerSoft
+                    : colors.accent,
                   borderColor: "transparent",
                   opacity: busy ? 0.6 : 1,
                 },
@@ -89,7 +91,7 @@ const styles = StyleSheet.create({
   },
   dialog: {
     borderWidth: 1,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     padding: SPACING.xl,
   },
   title: {

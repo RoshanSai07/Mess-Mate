@@ -1,15 +1,17 @@
 import { StyleSheet, Text, View } from "react-native";
-import { FONT } from "../constants/typography";
 import { RADIUS, SPACING } from "../constants/theme";
+import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
 import { Meal } from "../types/menu";
 
 interface Props {
   meal: Meal;
   time: string;
+  start: string;
+  end: string;
 }
 
-export default function MealCard({ meal, time }: Props) {
+export default function MealCard({ meal, time, start, end }: Props) {
   const { colors } = useTheme();
   const label = meal.type.charAt(0).toUpperCase() + meal.type.slice(1);
 
@@ -22,16 +24,14 @@ export default function MealCard({ meal, time }: Props) {
     >
       <View style={styles.header}>
         <View>
-          <Text style={[styles.kicker, { color: colors.textMuted }]}>
-            MEAL
-          </Text>
+          <Text style={[styles.kicker, { color: colors.textMuted }]}>MEAL</Text>
           <Text style={[styles.title, { color: colors.text }]}>{label}</Text>
         </View>
         <View
           style={[styles.timePill, { backgroundColor: colors.surfaceRaised }]}
         >
           <Text style={[styles.time, { color: colors.textSecondary }]}>
-            {time}
+            {start} - {end}
           </Text>
         </View>
       </View>
@@ -60,7 +60,7 @@ export default function MealCard({ meal, time }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     padding: SPACING.lg,
     marginBottom: SPACING.md,
     borderWidth: 1,

@@ -1,9 +1,4 @@
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 import { FONT } from "../constants/typography";
 import { useTheme } from "../hooks/useTheme";
 
@@ -50,7 +45,7 @@ export default function PrimaryButton({
 const styles = StyleSheet.create({
   button: {
     minHeight: 54,
-    borderRadius: 14,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 20,

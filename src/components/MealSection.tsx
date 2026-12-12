@@ -14,10 +14,17 @@ export default function MealSection({ meals }: Props) {
         const meal = meals.find((m) => m.type === config.type);
 
         if (!meal) return null;
-
-        return <MealCard key={config.type} meal={meal} time={config.time} />;
+        console.log(config);
+        return (
+          <MealCard
+            key={config.type}
+            meal={meal}
+            time={config.time}
+            start={config.startTime}
+            end={config.endTime}
+          />
+        );
       })}
     </View>
   );
 }
-

@@ -39,7 +39,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#08070C",
-          "image": "./assets/images/messy-logo.webp",
+          "image": "./assets/images/messy-logo.png",
           "imageWidth": 180
         }
       ]

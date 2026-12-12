@@ -431,10 +431,6 @@ async function cancelScheduled(requests: Notifications.NotificationRequest[]) {
   );
 }
 
-// --------------------------------------------------
-// Reconcile all scheduled meal notifications
-// --------------------------------------------------
-
 async function reconcileMealNotificationsNow(): Promise<void> {
   if (Platform.OS === "web") return;
 
@@ -494,9 +490,7 @@ async function reconcileMealNotificationsNow(): Promise<void> {
     );
 
     if (scheduleError) {
-      console.warn(
-        `Skipping ${meal.type}: ${scheduleError}`,
-      );
+      console.warn(`Skipping ${meal.type}: ${scheduleError}`);
       continue;
     }
 

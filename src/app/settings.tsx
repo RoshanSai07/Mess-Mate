@@ -62,8 +62,9 @@ export default function SettingsScreen() {
   const [messType, setMessType] = useState<MessType | null>(null);
   const [savedMenus, setSavedMenus] = useState<SavedMenus | null>(null);
   const [nameDraft, setNameDraft] = useState(preferences.displayName);
-  const [scheduleDrafts, setScheduleDrafts] =
-    useState(preferences.mealReminders);
+  const [scheduleDrafts, setScheduleDrafts] = useState(
+    preferences.mealReminders,
+  );
   const [savingMeal, setSavingMeal] = useState<MealType | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -511,7 +512,9 @@ export default function SettingsScreen() {
                     </View>
                   </View>
 
-                  <Text style={[styles.groupLabel, { color: colors.textMuted }]}>
+                  <Text
+                    style={[styles.groupLabel, { color: colors.textMuted }]}
+                  >
                     MEAL BREAK
                   </Text>
                   <View style={styles.timeFields}>
@@ -531,7 +534,9 @@ export default function SettingsScreen() {
                     />
                   </View>
 
-                  <Text style={[styles.groupLabel, { color: colors.textMuted }]}>
+                  <Text
+                    style={[styles.groupLabel, { color: colors.textMuted }]}
+                  >
                     NOTIFICATIONS
                   </Text>
                   <View style={styles.choiceList}>
@@ -643,11 +648,12 @@ export default function SettingsScreen() {
             ]}
           >
             <Text style={[styles.infoTitle, { color: colors.text }]}>
-              MessMate
+              Messy
             </Text>
+            <Text style={{ color: colors.accent }}>.</Text>
             <Text style={[styles.infoDescription, { color: colors.textMuted }]}>
               Your personal monthly mess menu. All menu data stays on this
-              device.
+              device. Completely offline
             </Text>
           </View>
         </SettingsSection>
@@ -726,7 +732,9 @@ function NotificationChoiceOption({
         ]}
       >
         {selected ? (
-          <View style={[styles.radioInner, { backgroundColor: colors.accent }]} />
+          <View
+            style={[styles.radioInner, { backgroundColor: colors.accent }]}
+          />
         ) : null}
       </View>
       <View style={styles.choiceInfo}>

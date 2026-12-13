@@ -194,8 +194,7 @@ export default function HomeScreen() {
       >
         <View style={styles.brandHeader}>
           <Text style={[styles.brandName, { color: colors.text }]}>
-            Messy
-            <span style={{ color: colors.accent }}>.</span>
+            Messy<Text style={{ color: colors.accent }}>.</Text>
           </Text>
 
           <Pressable

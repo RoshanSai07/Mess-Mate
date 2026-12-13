@@ -37,6 +37,8 @@ export interface MealNotificationData extends Record<string, unknown> {
   scheduledAt: number;
 }
 
+export type MealNotificationResponse = Notifications.NotificationResponse;
+
 export type ReminderPermissionResult =
   | { granted: true }
   | {
@@ -218,11 +220,7 @@ async function configureNotificationInfrastructure() {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: "Meal reminders",
-      description: "Reminders with a preview of your daily menu.",
       importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 180, 120, 180],
-      lightColor: "#C9A84C",
-      sound: "default",
     });
   }
 }
@@ -583,6 +581,20 @@ function serializeNotificationWork<T>(work: () => Promise<T>): Promise<T> {
 
 export function reconcileMealNotifications(): Promise<void> {
   return serializeNotificationWork(reconcileMealNotificationsNow);
+}
+
+export function addMealNotificationResponseListener(
+  listener: (response: MealNotificationResponse) => void,
+) {
+  return Notifications.addNotificationResponseReceivedListener(listener);
+}
+
+export function getLastMealNotificationResponse(): MealNotificationResponse | null {
+  return Notifications.getLastNotificationResponse();
+}
+
+export function clearLastMealNotificationResponse(): Promise<void> {
+  return Notifications.clearLastNotificationResponseAsync();
 }
 
 export async function scheduleMealNotifications(): Promise<void> {

@@ -12,14 +12,17 @@ import { useFonts } from "expo-font";
 import { router, Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import * as Notifications from "expo-notifications";
 import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import ThemeProvider from "../components/ThemeProvider";
 import { useTheme } from "../hooks/useTheme";
 import {
+  addMealNotificationResponseListener,
+  clearLastMealNotificationResponse,
+  getLastMealNotificationResponse,
   handleMealNotificationResponse,
   initializeMealNotifications,
+  MealNotificationResponse,
   observeAppStateForReminderReconciliation,
 } from "../services/notifications";
 
@@ -45,9 +48,7 @@ function RootNavigator() {
 
     let active = true;
     const processedResponses = new Set<string>();
-    const processResponse = async (
-      response: Notifications.NotificationResponse,
-    ) => {
+    const processResponse = async (response: MealNotificationResponse) => {
       const responseKey = `${response.notification.request.identifier}:${response.actionIdentifier}`;
       if (processedResponses.has(responseKey)) return;
       processedResponses.add(responseKey);
@@ -61,17 +62,21 @@ function RootNavigator() {
         console.error("Could not handle meal notification action:", error);
       } finally {
         try {
-          await Notifications.clearLastNotificationResponseAsync();
+          await clearLastMealNotificationResponse();
         } catch (error) {
-          console.error("Could not clear the handled notification response:", error);
+          console.error(
+            "Could not clear the handled notification response:",
+            error,
+          );
         }
       }
     };
 
-    const responseSubscription =
-      Notifications.addNotificationResponseReceivedListener((response) => {
+    const responseSubscription = addMealNotificationResponseListener(
+      (response) => {
         void processResponse(response);
-      });
+      },
+    );
     const removeAppStateObserver = observeAppStateForReminderReconciliation(
       (error) => console.error("Could not reconcile meal reminders:", error),
     );
@@ -80,7 +85,7 @@ function RootNavigator() {
       console.error("Could not initialize meal notifications:", error);
     });
 
-    const lastResponse = Notifications.getLastNotificationResponse();
+    const lastResponse = getLastMealNotificationResponse();
     if (lastResponse) void processResponse(lastResponse);
 
     return () => {
@@ -106,15 +111,16 @@ function RootNavigator() {
   }
 
   return (
-    <>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StatusBar style={colorMode === "dark" ? "light" : "dark"} />
       <Stack
         screenOptions={{
           headerShown: false,
+          animation: "none",
           contentStyle: { backgroundColor: colors.background },
         }}
       />
-    </>
+    </View>
   );
 }
 
@@ -129,6 +135,9 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   loading: {
     flex: 1,
     alignItems: "center",

@@ -1,56 +1,81 @@
-# Welcome to your Expo app 👋
+# Messy
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Your mess menu, organized.**
 
-## Get started
+Messy is a lightweight, offline-first mobile app that makes checking your college mess menu a little easier.
 
-1. Install dependencies
+Import your monthly mess menu from an Excel file, browse meals by date, and get timely reminders about upcoming meals — all without needing an internet connection.
 
-   ```bash
-   npm install
-   ```
+## Features
 
-2. Start the app
+- **Excel Import** — Import your monthly mess menu directly from an Excel workbook.
+- **Offline Access** — Your imported menus are stored locally and remain accessible without an internet connection.
+- **Daily Menu** — Browse breakfast, lunch, snacks, and dinner for different dates.
+- **Next Meal Preview** — Quickly see what's coming up, including the meal timing and menu items.
+- **Meal Reminders** — Get notified before meals, choose a custom reminder time, or turn reminders off.
+- **Theme Support** — Switch between light and dark appearances.
 
-   ```bash
-   npx expo start
-   ```
+## Built With
 
-In the output, you'll find options to open the app in a
+- [React Native](https://reactnative.dev/)
+- [Expo](https://expo.dev/)
+- [TypeScript](https://www.typescriptlang.org/)
+- [Expo Router](https://docs.expo.dev/router/introduction/)
+- [AsyncStorage](https://react-native-async-storage.github.io/async-storage/)
+- [SheetJS (xlsx)](https://sheetjs.com/)
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Getting Started
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+### Prerequisites
 
-## Get a fresh project
+- Node.js
+- npm
+- Expo Go or an Android emulator
 
-When you're ready, run:
+### Installation
 
 ```bash
-npm run reset-project
+# Clone the repository
+git clone <your-repository-url>
+
+# Navigate to the project
+cd mess-menu
+
+# Install dependencies
+npm install
+
+# Start the development server
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Scan the QR code using Expo Go or launch the app on an Android emulator.
 
-### Other setup steps
+## Project Structure
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```text
+mess-menu/
+├── src/
+│   ├── app/           # App screens and navigation
+│   ├── components/    # Reusable UI components
+│   ├── constants/     # Theme and meal configuration
+│   ├── hooks/         # Custom React hooks
+│   ├── services/      # Storage and notification logic
+│   └── types/         # TypeScript definitions
+├── assets/            # Images, icons and fonts
+├── app.json
+└── package.json
+```
 
-## Learn more
+## Platform
 
-To learn more about developing your project with Expo, look at the following resources:
+Currently developed with Android as the primary target.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Why Messy?
 
-## Join the community
+Sometimes, even something as simple as checking what's for lunch involves opening a spreadsheet, finding the right date, and scrolling through a bunch of cells.
 
-Join our community of developers creating universal apps.
+Messy was built to make that experience simpler.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+---
+
+*Built as a small personal project while exploring React Native and Expo.*
